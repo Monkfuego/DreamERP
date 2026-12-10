@@ -1,5 +1,9 @@
 import { Body, Controller, Get, Module, Param, Post, Req, UseGuards } from '@nestjs/common';
-import type { CreatePoFromQuoteRequest, CreateQuoteRequest } from '@dream-erp/api-contracts';
+import type {
+  CreatePoFromQuoteRequest,
+  CreateQuoteRequest,
+  DocumentExtractionRequest,
+} from '@dream-erp/api-contracts';
 import { OidcAuthGuard, type AuthContext } from '../../shared/auth.guard';
 import { ErpStateService } from '../../shared/erp-state.service';
 
@@ -36,6 +40,11 @@ export class ProcurementController {
   @Post('purchase-orders/:id/approve')
   approvePo(@Req() req: { auth: AuthContext }, @Param('id') id: string) {
     return this.erp.approvePo(req.auth, id);
+  }
+
+  @Post('extract-document')
+  extractDocument(@Req() req: { auth: AuthContext }, @Body() body: DocumentExtractionRequest) {
+    return this.erp.extractDocument(req.auth, body);
   }
 }
 

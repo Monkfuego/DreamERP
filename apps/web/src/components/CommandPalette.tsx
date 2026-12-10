@@ -4,6 +4,7 @@ import { CornerDownLeft, Search, X } from 'lucide-react';
 export interface CommandItem {
   id: string;
   label: string;
+  sub?: string;
   category: string;
   shortcut?: string;
   onSelect: () => void;
@@ -19,12 +20,14 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const filtered = items.filter((it) => {
     if (!query.trim()) return true;
     const q = query.toLowerCase();
     return (
       it.label.toLowerCase().includes(q) ||
+      (it.sub?.toLowerCase().includes(q) ?? false) ||
       it.category.toLowerCase().includes(q) ||
       (it.shortcut?.toLowerCase().includes(q) ?? false)
     );
@@ -37,6 +40,11 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
       setTimeout(() => inputRef.current?.focus(), 10);
     }
   }, [open]);
+
+  useEffect(() => {
+    const activeEl = listRef.current?.querySelector(`[data-cmd-idx="${activeIdx}"]`) as HTMLElement | null;
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [activeIdx]);
 
   if (!open) return null;
 
@@ -79,7 +87,7 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
               type="text"
               className="erp-input"
               style={{ border: 0, boxShadow: 'none', width: '100%', padding: '0.2rem 0' }}
-              placeholder="Type a screen, action, or shortcut (e.g. Sales Bill, Stock, IAM)..."
+              placeholder="Search bills, customers, products, POs, or screens (↑↓ Enter)..."
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -92,20 +100,22 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
           </button>
         </div>
 
-        <div style={{ maxHeight: '340px', overflowY: 'auto', padding: '0.35rem' }}>
+        <div ref={listRef} style={{ maxHeight: '360px', overflowY: 'auto', padding: '0.35rem' }}>
           {filtered.length === 0 ? (
             <div style={{ padding: '1rem', textAlign: 'center', color: 'var(--ink-3)', fontSize: '0.82rem' }}>
-              No matching commands.
+              No matching records or screens.
             </div>
           ) : (
-            filtered.map((item, idx) => (
+            filtered.slice(0, 30).map((item, idx) => (
               <button
                 key={item.id}
+                data-cmd-idx={idx}
                 type="button"
                 onClick={() => {
                   item.onSelect();
                   onClose();
                 }}
+                onMouseEnter={() => setActiveIdx(idx)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -120,17 +130,17 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
                   fontFamily: 'var(--erp-font-sans)',
                 }}
               >
-                <span>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--ink-3)', marginRight: '0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>
-                    {item.category}
-                  </span>
-                  <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--ink-1)' }}>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.84rem', color: 'var(--ink-1)' }}>
                     {item.label}
                   </span>
+                  {item.sub && (
+                    <span style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>{item.sub}</span>
+                  )}
                 </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span className="stamp">{item.category}</span>
                   {item.shortcut && <span className="quickrail-key">{item.shortcut}</span>}
-                  {idx === activeIdx && <CornerDownLeft size={13} color="var(--navy)" />}
                 </span>
               </button>
             ))

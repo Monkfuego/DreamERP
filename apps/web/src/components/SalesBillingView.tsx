@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { LayoutTemplate, Plus, Printer, Receipt, Trash2, Users } from 'lucide-react';
+import { Edit2, Eye, LayoutTemplate, Plus, Printer, Receipt, Trash2, Users } from 'lucide-react';
 import type {
   BranchDto,
   CreateSalesInvoiceRequest,
+  CreditNoteDto,
+  CreditNoteRequest,
   CustomerDto,
   ItemDto,
   SalesInvoiceDto,
   StockValuationRowDto,
+  UpdateCustomerRequest,
+  UpdateSalesInvoiceRequest,
 } from '@dream-erp/api-contracts';
 import { formatInr, paiseFromRupeesInput } from '../api/erpClient';
 import { StatusStamp } from './StatusStamp';
@@ -19,8 +23,14 @@ interface SalesBillingViewProps {
   items: ItemDto[];
   valuation: StockValuationRowDto[];
   salesInvoices: SalesInvoiceDto[];
+  creditNotes: CreditNoteDto[];
   onCreateSalesInvoice: (req: CreateSalesInvoiceRequest) => Promise<void>;
+  onUpdateSalesInvoice: (invoiceId: string, req: UpdateSalesInvoiceRequest) => Promise<void>;
+  onRecordSalesPayment: (invoiceId: string, amountPaise: string, reference: string) => Promise<void>;
+  onCancelSalesInvoice: (invoiceId: string) => Promise<void>;
+  onCreateCreditNote: (invoiceId: string, req: CreditNoteRequest) => Promise<void>;
   onCreateCustomer: (data: Omit<CustomerDto, 'id' | 'outstandingPaise'>) => Promise<void>;
+  onUpdateCustomer: (customerId: string, data: UpdateCustomerRequest) => Promise<void>;
 }
 
 interface DraftLine {
@@ -101,6 +111,32 @@ const PRINT_PRESETS: Record<BillPrintTemplate['presetId'], Omit<BillPrintTemplat
 
 const TEMPLATE_KEY = 'dreamerp_bill_template_v1';
 
+function inrToWords(paiseStr: string | bigint): string {
+  const p = typeof paiseStr === 'bigint' ? paiseStr : BigInt(paiseStr || '0');
+  const rupees = Number(p / 100n);
+  const paise = Number(p % 100n);
+  if (rupees === 0 && paise === 0) return 'Indian Rupees Zero Only';
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const twoDigits = (n: number) => (n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]}${n % 10 ? ` ${ones[n % 10]}` : ''}`);
+  const threeDigits = (n: number) => {
+    const h = Math.floor(n / 100);
+    const rem = n % 100;
+    return `${h ? `${ones[h]} Hundred${rem ? ' ' : ''}` : ''}${rem ? twoDigits(rem) : ''}`;
+  };
+  let n = rupees;
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10000000); n %= 10000000;
+  const lakh = Math.floor(n / 100000); n %= 100000;
+  const thousand = Math.floor(n / 1000); n %= 1000;
+  if (crore) parts.push(`${twoDigits(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+  if (n) parts.push(threeDigits(n));
+  const pText = paise ? ` and ${twoDigits(paise)} Paise` : '';
+  return `Indian Rupees ${parts.join(' ')}${pText} Only`;
+}
+
 export function SalesBillingView({
   initialSubTab,
   branches,
@@ -109,8 +145,14 @@ export function SalesBillingView({
   items,
   valuation,
   salesInvoices,
+  creditNotes,
   onCreateSalesInvoice,
+  onUpdateSalesInvoice,
+  onRecordSalesPayment,
+  onCancelSalesInvoice,
+  onCreateCreditNote,
   onCreateCustomer,
+  onUpdateCustomer,
 }: SalesBillingViewProps) {
   const [subTab, setSubTab] = useState<'new-bill' | 'register' | 'customers' | 'print-layout'>(
     initialSubTab ?? 'new-bill',
@@ -143,16 +185,67 @@ export function SalesBillingView({
 
   const [selectedItemId, setSelectedItemId] = useState(items[0]?.id ?? '');
   const [qty, setQty] = useState('5');
-  const [rateRs, setRateRs] = useState('320');
+  const [rateRs, setRateRs] = useState(() =>
+    items[0]?.sellingPricePaise ? (Number(items[0].sellingPricePaise) / 100).toFixed(2) : '320',
+  );
   const [discPct, setDiscPct] = useState('0');
+  const [vehicleNo, setVehicleNo] = useState('');
   const [draftLines, setDraftLines] = useState<DraftLine[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [inspectedInv, setInspectedInv] = useState<SalesInvoiceDto | null>(null);
+  const [modalTab, setModalTab] = useState<'details' | 'edit' | 'print'>('details');
+  const [editInvCustomerId, setEditInvCustomerId] = useState('');
+  const [editInvDate, setEditInvDate] = useState('');
+  const [editInvLines, setEditInvLines] = useState<DraftLine[]>([]);
+  const [payAmountRs, setPayAmountRs] = useState('');
+  const [payRef, setPayRef] = useState('');
 
   const [cCode, setCCode] = useState('');
   const [cName, setCName] = useState('');
   const [cGstin, setCGstin] = useState('');
   const [cLimitRs, setCLimitRs] = useState('100000');
+  const [showQuickCustomer, setShowQuickCustomer] = useState(false);
+
+  const [editingCust, setEditingCust] = useState<CustomerDto | null>(null);
+  const [showAddCustModal, setShowAddCustModal] = useState(false);
+  const [custSearch, setCustSearch] = useState('');
+  const [cCity, setCCity] = useState('');
+  const [cPhone, setCPhone] = useState('');
+  const [ecName, setEcName] = useState('');
+  const [ecGstin, setEcGstin] = useState('');
+  const [ecCity, setEcCity] = useState('');
+  const [ecPhone, setEcPhone] = useState('');
+  const [ecLimitRs, setEcLimitRs] = useState('');
+  const [regSearch, setRegSearch] = useState('');
+  const [regStatus, setRegStatus] = useState<'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'CANCELLED'>('ALL');
+  const [statementCust, setStatementCust] = useState<CustomerDto | null>(null);
+
+  const isInterStateGstin = (gstin?: string) => {
+    const clean = (gstin ?? '').trim();
+    return clean.length >= 2 && clean.slice(0, 2) !== '27';
+  };
+
+  function openSalesRecord(inv: SalesInvoiceDto, tab: 'details' | 'edit' | 'print' = 'details') {
+    setInspectedInv(inv);
+    setModalTab(tab);
+    setEditInvCustomerId(inv.customerId);
+    setEditInvDate(inv.invoiceDate);
+    setEditInvLines(
+      inv.lines.map((l) => ({
+        itemId: l.itemId,
+        itemSku: l.itemSku,
+        itemName: l.itemName,
+        hsnCode: l.hsnCode,
+        qty: l.qty,
+        unitPriceRs: (Number(l.unitPricePaise) / 100).toFixed(2),
+        discountPct: l.discountBps / 100,
+        gstRateBps: l.gstRateBps,
+      })),
+    );
+    const bal = BigInt(inv.totalPaise) - BigInt(inv.paidPaise);
+    setPayAmountRs((Number(bal > 0n ? bal : 0n) / 100).toFixed(2));
+    setPayRef(`RCPT-${Date.now().toString().slice(-5)}`);
+  }
 
   const activeCust = customers.find((c) => c.id === (customerId || customers[0]?.id));
   const activeBrId = branchId || activeBranchId || branches[0]?.id || '';
@@ -200,7 +293,7 @@ export function SalesBillingView({
     { taxable: 0n, gst: 0n, grand: 0n },
   );
 
-  async function handlePostBill() {
+  async function handlePostBill(andPrint = false) {
     const cid = customerId || customers[0]?.id;
     if (!cid || !activeBrId || draftLines.length === 0) return;
     setSubmitting(true);
@@ -209,6 +302,7 @@ export function SalesBillingView({
         customerId: cid,
         branchId: activeBrId,
         paymentMode,
+        vehicleNumber: vehicleNo.trim() || undefined,
         lines: draftLines.map((l) => ({
           itemId: l.itemId,
           qty: l.qty,
@@ -217,7 +311,11 @@ export function SalesBillingView({
         })),
       });
       setDraftLines([]);
+      setVehicleNo('');
       setSubTab('register');
+      if (andPrint) {
+        setTimeout(() => window.print(), 250);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -238,6 +336,7 @@ export function SalesBillingView({
     const isThermal = template.presetId === 'thermal-80mm';
     return (
       <div
+        className="erp-printable-sheet"
         style={{
           maxWidth: isThermal ? '340px' : '100%',
           margin: '0 auto',
@@ -267,16 +366,23 @@ export function SalesBillingView({
           </div>
         </div>
 
-        <div style={{ marginBottom: '0.75rem', fontSize: '0.78rem' }}>
-          <strong>Billed To:</strong> {inv.customerName}
-          {template.showGstin && (
-            <div className="mono" style={{ fontSize: '0.72rem', color: '#475569' }}>
-              Party GSTIN: {inv.customerGstin ?? 'Unregistered'}
-            </div>
-          )}
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem', fontSize: '0.78rem', gap: '1rem', flexWrap: 'wrap' }}>
+          <div>
+            <strong>Billed To:</strong> {inv.customerName}
+            {template.showGstin && (
+              <div className="mono" style={{ fontSize: '0.72rem', color: '#475569' }}>
+                Party GSTIN: {inv.customerGstin ?? 'Unregistered'}
+              </div>
+            )}
+          </div>
+          <div style={{ textAlign: 'right', fontSize: '0.72rem', color: '#475569' }}>
+            <div><strong>Place of Supply:</strong> {inv.placeOfSupply ?? (isInterStateGstin(inv.customerGstin) ? 'Inter-State' : '27 — Maharashtra')}</div>
+            <div><strong>Reverse Charge (RCM):</strong> No {inv.vehicleNumber ? `· Vehicle: ${inv.vehicleNumber}` : ''}</div>
+          </div>
         </div>
 
-        <table className="erp-table" style={{ border: '1px solid #e2e8f0' }}>
+        <div className="erp-table-wrap">
+          <table className="erp-table" style={{ border: '1px solid #e2e8f0' }}>
           <thead>
             <tr>
               <th>Item</th>
@@ -302,6 +408,64 @@ export function SalesBillingView({
             ))}
           </tbody>
         </table>
+        </div>
+
+        <div style={{ marginTop: '0.65rem', padding: '0.45rem 0.65rem', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '0.72rem' }}>
+          <strong>Amount in Words:</strong> {inrToWords(inv.totalPaise)}
+        </div>
+
+        {!isThermal && template.showHsn && inv.lines.length > 0 && (
+          <div style={{ marginTop: '0.65rem' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569', marginBottom: '0.25rem' }}>
+              HSN-wise Tax Summary
+            </div>
+            <table className="erp-table" style={{ border: '1px solid #e2e8f0', fontSize: '0.7rem' }}>
+              <thead>
+                <tr>
+                  <th>HSN</th>
+                  <th className="num">Taxable</th>
+                  {isInterStateGstin(inv.customerGstin) ? (
+                    <th className="num">IGST</th>
+                  ) : (
+                    <>
+                      <th className="num">CGST</th>
+                      <th className="num">SGST</th>
+                    </>
+                  )}
+                  <th className="num">Total Tax</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from(
+                  inv.lines
+                    .reduce((map, l) => {
+                      const key = l.hsnCode ?? '—';
+                      const cur = map.get(key) ?? { hsn: key, taxable: 0n, gst: 0n };
+                      cur.taxable += BigInt(l.taxablePaise);
+                      cur.gst += BigInt(l.gstPaise);
+                      map.set(key, cur);
+                      return map;
+                    }, new Map<string, { hsn: string; taxable: bigint; gst: bigint }>())
+                    .values(),
+                ).map((h) => (
+                  <tr key={h.hsn}>
+                    <td className="mono">{h.hsn}</td>
+                    <td className="num">{formatInr(h.taxable)}</td>
+                    {isInterStateGstin(inv.customerGstin) ? (
+                      <td className="num">{formatInr(h.gst)}</td>
+                    ) : (
+                      <>
+                        <td className="num">{formatInr(h.gst / 2n)}</td>
+                        <td className="num">{formatInr(h.gst - h.gst / 2n)}</td>
+                      </>
+                    )}
+                    <td className="num" style={{ fontWeight: 600 }}>{formatInr(h.gst)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.85rem', gap: '1rem', flexWrap: 'wrap' }}>
           <div style={{ fontSize: '0.72rem', color: '#475569', maxWidth: '60%' }}>
@@ -314,7 +478,9 @@ export function SalesBillingView({
           </div>
           <div style={{ textAlign: 'right', minWidth: '170px' }}>
             <div>Taxable: <span className="mono">{formatInr(inv.subtotalPaise)}</span></div>
-            {template.showGstSplit ? (
+            {isInterStateGstin(inv.customerGstin) ? (
+              <div>IGST: <span className="mono">{formatInr(inv.gstPaise)}</span></div>
+            ) : template.showGstSplit ? (
               <>
                 <div>CGST: <span className="mono">{formatInr(BigInt(inv.gstPaise) / 2n)}</span></div>
                 <div>SGST: <span className="mono">{formatInr(BigInt(inv.gstPaise) / 2n)}</span></div>
@@ -371,32 +537,39 @@ export function SalesBillingView({
 
   return (
     <>
-      <div className="table-toolbar" style={{ border: '1px solid var(--border-silver)', borderRadius: '8px', background: '#ffffff' }}>
-        <div className="filter-tabs" role="tablist">
-          <button type="button" className="filter-tab" aria-pressed={subTab === 'new-bill'} onClick={() => setSubTab('new-bill')}>
-            Fast Keyboard Bill (Alt+N)
-          </button>
-          <button type="button" className="filter-tab" aria-pressed={subTab === 'register'} onClick={() => setSubTab('register')}>
-            Sales Register ({salesInvoices.length})
-          </button>
-          <button type="button" className="filter-tab" aria-pressed={subTab === 'print-layout'} onClick={() => setSubTab('print-layout')}>
-            Bill Printout Layout & Presets
-          </button>
-          <button type="button" className="filter-tab" aria-pressed={subTab === 'customers'} onClick={() => setSubTab('customers')}>
-            Customers ({customers.length})
-          </button>
-        </div>
-        <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--ink-3)' }}>
-          Enter: Next Field · Ctrl+S: Post Invoice
-        </span>
+      <div className="subcat-grid no-print" role="tablist" aria-label="Billing Sections">
+        <button type="button" className="subcat-card" aria-current={subTab === 'new-bill' ? 'page' : undefined} onClick={() => setSubTab('new-bill')}>
+          <span className="cat-icon-pill" style={{ background: '#dbeafe', color: '#1d4ed8' }}>
+            <Plus size={15} />
+          </span>
+          <span>Create New Bill</span>
+        </button>
+        <button type="button" className="subcat-card" aria-current={subTab === 'register' ? 'page' : undefined} onClick={() => setSubTab('register')}>
+          <span className="cat-icon-pill" style={{ background: '#d1fae5', color: '#047857' }}>
+            <Receipt size={15} />
+          </span>
+          <span>All Sales Bills ({salesInvoices.length})</span>
+        </button>
+        <button type="button" className="subcat-card" aria-current={subTab === 'customers' ? 'page' : undefined} onClick={() => setSubTab('customers')}>
+          <span className="cat-icon-pill" style={{ background: '#ede9fe', color: '#6d28d9' }}>
+            <Users size={15} />
+          </span>
+          <span>Customers ({customers.length})</span>
+        </button>
+        <button type="button" className="subcat-card" aria-current={subTab === 'print-layout' ? 'page' : undefined} onClick={() => setSubTab('print-layout')}>
+          <span className="cat-icon-pill" style={{ background: '#fef3c7', color: '#b45309' }}>
+            <LayoutTemplate size={15} />
+          </span>
+          <span>Bill Print Design</span>
+        </button>
       </div>
 
       {subTab === 'new-bill' && (
-        <section className="erp-panel" aria-labelledby="fast-bill-heading">
+        <section className="erp-panel no-print" aria-labelledby="fast-bill-heading">
           <div className="erp-panel-header">
             <h2 id="fast-bill-heading" className="erp-panel-title">
               <Receipt size={16} />
-              New GST Tax Invoice (Keyboard-First Entry)
+              Create GST Bill
             </h2>
             {activeCust && (
               <span style={{ fontSize: '0.78rem', color: 'var(--ink-2)' }}>
@@ -409,7 +582,16 @@ export function SalesBillingView({
           <div className="erp-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
             <div className="form-grid">
               <div className="field">
-                <label htmlFor="sb-cust">Customer / Party</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label htmlFor="sb-cust">Customer / Party</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickCustomer((v) => !v)}
+                    style={{ border: 0, background: 'transparent', color: 'var(--accent)', fontSize: '0.73rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                  >
+                    {showQuickCustomer ? 'Cancel' : '+ Quick Add Customer'}
+                  </button>
+                </div>
                 <select
                   id="sb-cust"
                   className="erp-select"
@@ -443,6 +625,85 @@ export function SalesBillingView({
                   <option value="UPI">UPI / Instant Bank</option>
                 </select>
               </div>
+              <div className="field">
+                <label htmlFor="sb-veh">Vehicle / E-Way Ref (Optional)</label>
+                <input id="sb-veh" className="erp-input mono" value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} placeholder="MH-02-AB-1234" />
+              </div>
+            </div>
+
+            {showQuickCustomer && (
+              <div style={{ padding: '0.75rem', background: 'var(--bg-app)', border: '1px solid var(--border-silver-strong)', borderRadius: '6px' }}>
+                <div className="form-grid" style={{ alignItems: 'end' }}>
+                  <div className="field">
+                    <label htmlFor="qc-code">Customer Code</label>
+                    <input id="qc-code" className="erp-input mono" value={cCode} onChange={(e) => setCCode(e.target.value)} placeholder="CUST-009" />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="qc-name">Customer Name</label>
+                    <input id="qc-name" className="erp-input" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Metro Care Clinic" />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="qc-gstin">GSTIN</label>
+                    <input id="qc-gstin" className="erp-input mono" value={cGstin} onChange={(e) => setCGstin(e.target.value)} placeholder="27AAACM1234A1Z5" />
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn-primary erp-btn-sm"
+                      onClick={async () => {
+                        if (!cCode || !cName) return;
+                        await onCreateCustomer({
+                          code: cCode,
+                          name: cName,
+                          gstin: cGstin || undefined,
+                          creditLimitPaise: paiseFromRupeesInput(cLimitRs),
+                        });
+                        setCCode('');
+                        setCName('');
+                        setCGstin('');
+                        setShowQuickCustomer(false);
+                      }}
+                    >
+                      Save Customer Here
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--ink-3)' }}>Quick Add:</span>
+              {items.slice(0, 6).map((it) => (
+                <button
+                  key={it.id}
+                  type="button"
+                  className="erp-btn erp-btn-sm"
+                  onClick={() => {
+                    const priceRs = it.sellingPricePaise ? (Number(it.sellingPricePaise) / 100).toFixed(2) : '320.00';
+                    setDraftLines((prev) => {
+                      const existing = prev.find((l) => l.itemId === it.id);
+                      if (existing) {
+                        return prev.map((l) => (l.itemId === it.id ? { ...l, qty: l.qty + 1 } : l));
+                      }
+                      return [
+                        ...prev,
+                        {
+                          itemId: it.id,
+                          itemSku: it.sku,
+                          itemName: it.name,
+                          hsnCode: it.hsnCode,
+                          qty: 1,
+                          unitPriceRs: priceRs,
+                          discountPct: 0,
+                          gstRateBps: it.gstRateBps,
+                        },
+                      ];
+                    });
+                  }}
+                >
+                  + {it.sku} ({it.sellingPricePaise ? formatInr(it.sellingPricePaise) : '₹320'})
+                </button>
+              ))}
             </div>
 
             <div style={{ padding: '0.85rem', background: 'var(--bg-app)', border: '1px solid var(--border-silver)', borderRadius: '6px' }}>
@@ -460,7 +721,14 @@ export function SalesBillingView({
                     id="sb-item"
                     className="erp-select"
                     value={selectedItemId || items[0]?.id || ''}
-                    onChange={(e) => setSelectedItemId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedItemId(nextId);
+                      const found = items.find((x) => x.id === nextId);
+                      if (found?.sellingPricePaise) {
+                        setRateRs((Number(found.sellingPricePaise) / 100).toFixed(2));
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -469,7 +737,9 @@ export function SalesBillingView({
                     }}
                   >
                     {items.map((it) => (
-                      <option key={it.id} value={it.id}>{it.sku} — {it.name}</option>
+                      <option key={it.id} value={it.id}>
+                        {it.sku} — {it.name} ({(it.gstRateBps / 100).toFixed(0)}% GST)
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -551,23 +821,83 @@ export function SalesBillingView({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
               <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.85rem' }}>
                 <div><span style={{ color: 'var(--ink-3)' }}>Taxable:</span> <strong className="mono">{formatInr(totals.taxable)}</strong></div>
-                <div><span style={{ color: 'var(--ink-3)' }}>CGST + SGST:</span> <strong className="mono">{formatInr(totals.gst)}</strong></div>
+                <div>
+                  <span style={{ color: 'var(--ink-3)' }}>
+                    {isInterStateGstin(activeCust?.gstin) ? 'IGST (Inter-State):' : 'CGST + SGST (Intra-State):'}
+                  </span>{' '}
+                  <strong className="mono">{formatInr(totals.gst)}</strong>
+                </div>
                 <div><span style={{ color: 'var(--ink-3)' }}>Grand Total:</span> <strong className="mono" style={{ fontSize: '1.08rem' }}>{formatInr(totals.grand)}</strong></div>
               </div>
-              <button type="button" className="erp-btn erp-btn-primary" disabled={submitting || draftLines.length === 0} onClick={() => void handlePostBill()}>
-                {submitting ? 'Posting...' : 'Post GST Tax Invoice (Ctrl+S)'}
-              </button>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button type="button" className="erp-btn" disabled={submitting || draftLines.length === 0} onClick={() => void handlePostBill(false)}>
+                  {submitting ? 'Saving...' : 'Save GST Bill'}
+                </button>
+                <button type="button" className="erp-btn erp-btn-primary" disabled={submitting || draftLines.length === 0} onClick={() => void handlePostBill(true)}>
+                  <Printer size={14} />
+                  {submitting ? 'Saving...' : 'Save & Print Bill'}
+                </button>
+              </div>
             </div>
           </div>
         </section>
       )}
 
       {subTab === 'register' && (
-        <section className="erp-panel" aria-labelledby="sales-reg-heading">
+        <section className="erp-panel no-print" aria-labelledby="sales-reg-heading">
           <div className="erp-panel-header">
             <h2 id="sales-reg-heading" className="erp-panel-title">
               Sales Tax Invoice Register ({salesInvoices.length})
             </h2>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="erp-btn erp-btn-sm"
+                onClick={() => {
+                  const rows = [
+                    ['Invoice #', 'Date', 'Customer', 'GSTIN', 'Place of Supply', 'Taxable (INR)', 'GST (INR)', 'Total (INR)', 'Status'],
+                    ...salesInvoices.map((inv) => [
+                      inv.invoiceNumber,
+                      inv.invoiceDate,
+                      inv.customerName,
+                      inv.customerGstin ?? 'Unregistered',
+                      inv.placeOfSupply ?? '',
+                      (Number(inv.subtotalPaise) / 100).toFixed(2),
+                      (Number(inv.gstPaise) / 100).toFixed(2),
+                      (Number(inv.totalPaise) / 100).toFixed(2),
+                      inv.status === 'CANCELLED' ? 'CANCELLED' : inv.paymentStatus,
+                    ]),
+                  ];
+                  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `dreamerp-gstr1-sales-${new Date().toISOString().slice(0, 10)}.csv`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                Export GSTR-1 CSV
+              </button>
+            </div>
+          </div>
+          <div className="table-toolbar">
+            <div className="filter-tabs" role="group" aria-label="Filter invoices by status">
+              {(['ALL', 'UNPAID', 'PARTIAL', 'PAID', 'CANCELLED'] as const).map((st) => (
+                <button key={st} type="button" className="filter-tab" aria-pressed={regStatus === st} onClick={() => setRegStatus(st)}>
+                  {st}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              className="erp-input"
+              style={{ minWidth: '220px' }}
+              placeholder="Search Invoice # or Customer..."
+              value={regSearch}
+              onChange={(e) => setRegSearch(e.target.value)}
+            />
           </div>
           <div className="erp-table-wrap">
             <table className="erp-table">
@@ -581,35 +911,95 @@ export function SalesBillingView({
                   <th className="num">GST</th>
                   <th className="num">Total</th>
                   <th>Status</th>
-                  <th>Print</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {salesInvoices.length === 0 ? (
+                {salesInvoices.filter((inv) => {
+                  const statusMatch =
+                    regStatus === 'ALL' ||
+                    (regStatus === 'CANCELLED' ? inv.status === 'CANCELLED' : inv.status !== 'CANCELLED' && inv.paymentStatus === regStatus);
+                  const q = regSearch.trim().toLowerCase();
+                  const qMatch = !q || inv.invoiceNumber.toLowerCase().includes(q) || inv.customerName.toLowerCase().includes(q);
+                  return statusMatch && qMatch;
+                }).length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: '1.25rem' }}>
-                      No sales invoices posted yet.
+                      No matching sales invoices found.
                     </td>
                   </tr>
                 ) : (
-                  salesInvoices.map((inv) => (
-                    <tr key={inv.id} className="clickable" onClick={() => setInspectedInv(inv)}>
-                      <td className="mono">{inv.invoiceNumber}</td>
-                      <td className="mono">{inv.invoiceDate}</td>
-                      <td style={{ fontWeight: 600 }}>{inv.customerName}</td>
-                      <td>{inv.branchName}</td>
-                      <td className="num">{formatInr(inv.subtotalPaise)}</td>
-                      <td className="num">{formatInr(inv.gstPaise)}</td>
-                      <td className="num" style={{ fontWeight: 700 }}>{formatInr(inv.totalPaise)}</td>
-                      <td><StatusStamp status={inv.paymentStatus} /></td>
-                      <td>
-                        <button type="button" className="erp-btn erp-btn-sm">
-                          <Printer size={12} />
-                          Print
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  salesInvoices
+                    .filter((inv) => {
+                      const statusMatch =
+                        regStatus === 'ALL' ||
+                        (regStatus === 'CANCELLED' ? inv.status === 'CANCELLED' : inv.status !== 'CANCELLED' && inv.paymentStatus === regStatus);
+                      const q = regSearch.trim().toLowerCase();
+                      const qMatch = !q || inv.invoiceNumber.toLowerCase().includes(q) || inv.customerName.toLowerCase().includes(q);
+                      return statusMatch && qMatch;
+                    })
+                    .map((inv) => {
+                    const balance = BigInt(inv.totalPaise) - BigInt(inv.paidPaise);
+                    const isCancelled = inv.status === 'CANCELLED';
+                    const canEdit = !isCancelled && BigInt(inv.paidPaise) === 0n;
+                    return (
+                      <tr key={inv.id} className="clickable" onClick={() => openSalesRecord(inv, 'details')}>
+                        <td className="mono">{inv.invoiceNumber}</td>
+                        <td className="mono">{inv.invoiceDate}</td>
+                        <td style={{ fontWeight: 600 }}>{inv.customerName}</td>
+                        <td>{inv.branchName}</td>
+                        <td className="num">{formatInr(inv.subtotalPaise)}</td>
+                        <td className="num">{formatInr(inv.gstPaise)}</td>
+                        <td className="num" style={{ fontWeight: 700 }}>{formatInr(inv.totalPaise)}</td>
+                        <td>
+                          <StatusStamp status={isCancelled ? 'CANCELLED' : inv.paymentStatus} />
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            <button type="button" className="erp-btn erp-btn-sm" onClick={() => openSalesRecord(inv, 'details')}>
+                              <Eye size={12} />
+                              Open
+                            </button>
+                            {canEdit && (
+                              <button type="button" className="erp-btn erp-btn-sm" onClick={() => openSalesRecord(inv, 'edit')}>
+                                <Edit2 size={12} />
+                                Edit
+                              </button>
+                            )}
+                            <button type="button" className="erp-btn erp-btn-sm" onClick={() => openSalesRecord(inv, 'print')}>
+                              <Printer size={12} />
+                              Print
+                            </button>
+                            {!isCancelled && balance > 0n && (
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-primary erp-btn-sm"
+                                onClick={() =>
+                                  void onRecordSalesPayment(
+                                    inv.id,
+                                    balance.toString(),
+                                    `RCPT-${Date.now().toString().slice(-5)}`,
+                                  )
+                                }
+                              >
+                                Receive Pay
+                              </button>
+                            )}
+                            {!isCancelled && (
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-sm"
+                                style={{ color: 'var(--err-tx)' }}
+                                onClick={() => void onCancelSalesInvoice(inv.id)}
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -618,8 +1008,8 @@ export function SalesBillingView({
       )}
 
       {subTab === 'print-layout' && (
-        <div className="cockpit-grid">
-          <section className="erp-panel" aria-labelledby="layout-editor-heading">
+        <div className="print-designer-grid">
+          <section className="erp-panel no-print" aria-labelledby="layout-editor-heading">
             <div className="erp-panel-header">
               <h2 id="layout-editor-heading" className="erp-panel-title">
                 <LayoutTemplate size={16} />
@@ -714,96 +1104,576 @@ export function SalesBillingView({
       )}
 
       {subTab === 'customers' && (
-        <section className="erp-panel" aria-labelledby="cust-heading">
-          <div className="erp-panel-header">
-            <h2 id="cust-heading" className="erp-panel-title">
-              <Users size={16} />
-              Customer Master & Credit Control ({customers.length})
-            </h2>
-          </div>
-          <div className="erp-panel-body" style={{ borderBottom: '1px solid var(--border-silver)' }}>
-            <form
-              className="form-grid"
-              style={{ alignItems: 'end' }}
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!cCode || !cName) return;
-                await onCreateCustomer({
-                  code: cCode,
-                  name: cName,
-                  gstin: cGstin || undefined,
-                  creditLimitPaise: paiseFromRupeesInput(cLimitRs),
-                });
-                setCCode('');
-                setCName('');
-                setCGstin('');
-              }}
-            >
-              <div className="field">
-                <label htmlFor="c-code">Code</label>
-                <input id="c-code" className="erp-input mono" value={cCode} onChange={(e) => setCCode(e.target.value)} placeholder="CUST-004" required />
+        <>
+          <section className="erp-panel no-print" aria-labelledby="cust-heading">
+            <div className="erp-panel-header">
+              <h2 id="cust-heading" className="erp-panel-title">
+                <Users size={16} />
+                Customer Master & Credit Control ({customers.length})
+              </h2>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="search"
+                  aria-label="Search customers"
+                  className="erp-input"
+                  style={{ minWidth: '230px' }}
+                  placeholder="Search name, code, GSTIN, city..."
+                  value={custSearch}
+                  onChange={(e) => setCustSearch(e.target.value)}
+                />
+                <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={() => setShowAddCustModal(true)}>
+                  <Plus size={14} />
+                  Add New Customer
+                </button>
               </div>
-              <div className="field">
-                <label htmlFor="c-name">Customer Legal Name</label>
-                <input id="c-name" className="erp-input" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Fortis Clinic Pune" required />
-              </div>
-              <div className="field">
-                <label htmlFor="c-gstin">GSTIN</label>
-                <input id="c-gstin" className="erp-input mono" value={cGstin} onChange={(e) => setCGstin(e.target.value)} placeholder="27AAACF1234E1Z5" />
-              </div>
-              <div className="field">
-                <label htmlFor="c-limit">Credit Limit (₹)</label>
-                <input id="c-limit" type="number" className="erp-input mono" value={cLimitRs} onChange={(e) => setCLimitRs(e.target.value)} />
-              </div>
-              <div>
-                <button type="submit" className="erp-btn erp-btn-primary">+ Add Customer</button>
-              </div>
-            </form>
-          </div>
-          <div className="erp-table-wrap">
-            <table className="erp-table">
-              <thead>
-                <tr>
-                  <th>Code</th>
-                  <th>Customer Name</th>
-                  <th>GSTIN</th>
-                  <th>City</th>
-                  <th className="num">Credit Limit</th>
-                  <th className="num">Outstanding</th>
-                </tr>
-              </thead>
-              <tbody>
-                {customers.map((c) => (
-                  <tr key={c.id}>
-                    <td className="mono">{c.code}</td>
-                    <td style={{ fontWeight: 600 }}>{c.name}</td>
-                    <td className="mono">{c.gstin ?? '—'}</td>
-                    <td>{c.city ?? '—'}</td>
-                    <td className="num">{formatInr(c.creditLimitPaise)}</td>
-                    <td className="num" style={{ fontWeight: 700 }}>{formatInr(c.outstandingPaise)}</td>
+            </div>
+            <div className="erp-table-wrap">
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Customer Name</th>
+                    <th>GSTIN</th>
+                    <th>City</th>
+                    <th className="num">Credit Limit</th>
+                    <th className="num">Outstanding</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {customers
+                    .filter((c) => {
+                      const q = custSearch.trim().toLowerCase();
+                      return (
+                        !q ||
+                        c.code.toLowerCase().includes(q) ||
+                        c.name.toLowerCase().includes(q) ||
+                        (c.gstin?.toLowerCase().includes(q) ?? false) ||
+                        (c.city?.toLowerCase().includes(q) ?? false)
+                      );
+                    })
+                    .map((c) => {
+                      const openEditCust = () => {
+                        setEditingCust(c);
+                        setEcName(c.name);
+                        setEcGstin(c.gstin ?? '');
+                        setEcCity(c.city ?? '');
+                        setEcPhone(c.phone ?? '');
+                        setEcLimitRs((Number(c.creditLimitPaise) / 100).toString());
+                      };
+                      return (
+                        <tr key={c.id} className="clickable" onClick={openEditCust}>
+                          <td className="mono">{c.code}</td>
+                          <td style={{ fontWeight: 600 }}>{c.name}</td>
+                          <td className="mono">{c.gstin ?? '—'}</td>
+                          <td>{c.city ?? '—'}</td>
+                          <td className="num">{formatInr(c.creditLimitPaise)}</td>
+                          <td className="num" style={{ fontWeight: 700 }}>{formatInr(c.outstandingPaise)}</td>
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              <button type="button" className="erp-btn erp-btn-sm" onClick={() => setStatementCust(c)}>
+                                <Eye size={12} />
+                                Statement
+                              </button>
+                              <button type="button" className="erp-btn erp-btn-sm" onClick={openEditCust}>
+                                <Edit2 size={12} />
+                                Edit
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {showAddCustModal && (
+            <div className="erp-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setShowAddCustModal(false)}>
+              <div className="erp-modal" style={{ maxWidth: '600px' }} onClick={(e) => e.stopPropagation()}>
+                <div className="erp-modal-header">
+                  <h3 className="erp-panel-title">Add New Customer</h3>
+                  <button type="button" className="erp-btn erp-btn-sm" onClick={() => setShowAddCustModal(false)}>Close</button>
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!cCode || !cName) return;
+                    await onCreateCustomer({
+                      code: cCode.trim(),
+                      name: cName.trim(),
+                      gstin: cGstin.trim() || undefined,
+                      city: cCity.trim() || undefined,
+                      phone: cPhone.trim() || undefined,
+                      creditLimitPaise: paiseFromRupeesInput(cLimitRs),
+                    });
+                    setCCode('');
+                    setCName('');
+                    setCGstin('');
+                    setCCity('');
+                    setCPhone('');
+                    setShowAddCustModal(false);
+                  }}
+                >
+                  <div className="erp-modal-body form-grid">
+                    <div className="field">
+                      <label htmlFor="mc-code">Customer Code</label>
+                      <input id="mc-code" className="erp-input mono" value={cCode} onChange={(e) => setCCode(e.target.value)} placeholder="CUST-004" required autoFocus />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="mc-name">Customer Legal Name</label>
+                      <input id="mc-name" className="erp-input" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Fortis Clinic Pune" required />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="mc-gstin">GSTIN</label>
+                      <input id="mc-gstin" className="erp-input mono" value={cGstin} onChange={(e) => setCGstin(e.target.value)} placeholder="27AAACF1234E1Z5" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="mc-city">City</label>
+                      <input id="mc-city" className="erp-input" value={cCity} onChange={(e) => setCCity(e.target.value)} placeholder="Pune" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="mc-phone">Phone</label>
+                      <input id="mc-phone" className="erp-input mono" value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="9820012345" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="mc-limit">Credit Limit (₹)</label>
+                      <input id="mc-limit" type="number" className="erp-input mono" value={cLimitRs} onChange={(e) => setCLimitRs(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="erp-modal-footer">
+                    <button type="button" className="erp-btn" onClick={() => setShowAddCustModal(false)}>Cancel</button>
+                    <button type="submit" className="erp-btn erp-btn-primary">Save Customer</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {editingCust && (
+            <div className="erp-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setEditingCust(null)}>
+              <div className="erp-modal" style={{ maxWidth: '600px' }} onClick={(e) => e.stopPropagation()}>
+                <div className="erp-modal-header">
+                  <div>
+                    <h3 className="erp-panel-title">Edit Customer</h3>
+                    <div className="mono" style={{ fontSize: '0.73rem', color: 'var(--ink-3)' }}>{editingCust.code}</div>
+                  </div>
+                  <button type="button" className="erp-btn erp-btn-sm" onClick={() => setEditingCust(null)}>Close</button>
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await onUpdateCustomer(editingCust.id, {
+                      name: ecName.trim(),
+                      gstin: ecGstin.trim() || undefined,
+                      city: ecCity.trim() || undefined,
+                      phone: ecPhone.trim() || undefined,
+                      creditLimitPaise: paiseFromRupeesInput(ecLimitRs),
+                    });
+                    setEditingCust(null);
+                  }}
+                >
+                  <div className="erp-modal-body form-grid">
+                    <div className="field">
+                      <label htmlFor="ec-name">Customer Legal Name</label>
+                      <input id="ec-name" className="erp-input" value={ecName} onChange={(e) => setEcName(e.target.value)} required autoFocus />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="ec-gstin">GSTIN</label>
+                      <input id="ec-gstin" className="erp-input mono" value={ecGstin} onChange={(e) => setEcGstin(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="ec-city">City</label>
+                      <input id="ec-city" className="erp-input" value={ecCity} onChange={(e) => setEcCity(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="ec-phone">Phone</label>
+                      <input id="ec-phone" className="erp-input mono" value={ecPhone} onChange={(e) => setEcPhone(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="ec-limit">Credit Limit (₹)</label>
+                      <input id="ec-limit" type="number" className="erp-input mono" value={ecLimitRs} onChange={(e) => setEcLimitRs(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="erp-modal-footer">
+                    <button type="button" className="erp-btn" onClick={() => setEditingCust(null)}>Cancel</button>
+                    <button type="submit" className="erp-btn erp-btn-primary">Save Changes</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {statementCust && (
+        <div className="erp-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setStatementCust(null)}>
+          <div className="erp-modal" style={{ maxWidth: '760px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="erp-modal-header">
+              <div>
+                <h3 className="erp-panel-title">Party Statement — {statementCust.name}</h3>
+                <div className="mono" style={{ fontSize: '0.73rem', color: 'var(--ink-3)' }}>
+                  {statementCust.code} · GSTIN: {statementCust.gstin ?? 'Unregistered'} · Outstanding: {formatInr(statementCust.outstandingPaise)}
+                </div>
+              </div>
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => setStatementCust(null)}>Close</button>
+            </div>
+            <div className="erp-modal-body">
+              <div className="erp-table-wrap">
+                <table className="erp-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Invoice #</th>
+                      <th className="num">Billed</th>
+                      <th className="num">Paid</th>
+                      <th className="num">Balance</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {salesInvoices.filter((i) => i.customerId === statementCust.id).length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: '1rem' }}>
+                          No bills raised for this customer yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      salesInvoices
+                        .filter((i) => i.customerId === statementCust.id)
+                        .map((i) => (
+                          <tr key={i.id}>
+                            <td className="mono">{i.invoiceDate}</td>
+                            <td className="mono">{i.invoiceNumber}</td>
+                            <td className="num">{formatInr(i.totalPaise)}</td>
+                            <td className="num">{formatInr(i.paidPaise)}</td>
+                            <td className="num" style={{ fontWeight: 700 }}>{formatInr(BigInt(i.totalPaise) - BigInt(i.paidPaise))}</td>
+                            <td><StatusStamp status={i.status === 'CANCELLED' ? 'CANCELLED' : i.paymentStatus} /></td>
+                          </tr>
+                        ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-        </section>
+        </div>
       )}
 
       {inspectedInv && (
         <div className="erp-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setInspectedInv(null)}>
-          <div className="erp-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="erp-modal-header">
-              <h3 className="erp-panel-title mono">Invoice Preview ({template.presetId})</h3>
-              <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={() => window.print()}>
-                <Printer size={13} />
-                Print Invoice
-              </button>
+          <div className="erp-modal" style={{ maxWidth: '860px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="erp-modal-header no-print">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <h3 className="erp-panel-title mono">{inspectedInv.invoiceNumber}</h3>
+                <StatusStamp status={inspectedInv.status === 'CANCELLED' ? 'CANCELLED' : inspectedInv.paymentStatus} />
+                <div className="filter-tabs">
+                  <button type="button" className="filter-tab" aria-pressed={modalTab === 'details'} onClick={() => setModalTab('details')}>
+                    Record Details
+                  </button>
+                  {inspectedInv.status !== 'CANCELLED' && BigInt(inspectedInv.paidPaise) === 0n && (
+                    <button type="button" className="filter-tab" aria-pressed={modalTab === 'edit'} onClick={() => setModalTab('edit')}>
+                      Edit Invoice
+                    </button>
+                  )}
+                  <button type="button" className="filter-tab" aria-pressed={modalTab === 'print'} onClick={() => setModalTab('print')}>
+                    Print Preview ({template.presetId})
+                  </button>
+                </div>
+              </div>
+              {modalTab === 'print' && (
+                <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={() => window.print()}>
+                  <Printer size={13} />
+                  Print Invoice
+                </button>
+              )}
             </div>
-            <div className="erp-modal-body" style={{ background: 'var(--bg-app)' }}>
-              {renderPrintableSheet(inspectedInv)}
+
+            <div className="erp-modal-body" style={{ background: modalTab === 'print' ? 'var(--bg-app)' : '#ffffff' }}>
+              {modalTab === 'details' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  <div className="form-grid" style={{ padding: '0.75rem', background: 'var(--bg-app)', borderRadius: '6px', border: '1px solid var(--border-silver)' }}>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>Customer</div>
+                      <div style={{ fontWeight: 700 }}>{inspectedInv.customerName}</div>
+                      <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-2)' }}>{inspectedInv.customerGstin ?? 'Unregistered'}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>Date & Branch</div>
+                      <div className="mono" style={{ fontWeight: 600 }}>{inspectedInv.invoiceDate}</div>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)' }}>{inspectedInv.branchName}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>Total / Paid / Balance</div>
+                      <div className="mono" style={{ fontWeight: 700 }}>{formatInr(inspectedInv.totalPaise)}</div>
+                      <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-2)' }}>
+                        Paid: {formatInr(inspectedInv.paidPaise)} · Bal: {formatInr(BigInt(inspectedInv.totalPaise) - BigInt(inspectedInv.paidPaise))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="erp-table-wrap">
+                    <table className="erp-table">
+                      <thead>
+                        <tr>
+                          <th>SKU</th>
+                          <th>Item Name</th>
+                          <th>HSN</th>
+                          <th className="num">Qty</th>
+                          <th className="num">Rate</th>
+                          <th className="num">Disc</th>
+                          <th className="num">Taxable</th>
+                          <th className="num">GST</th>
+                          <th className="num">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {inspectedInv.lines.map((l) => (
+                          <tr key={l.id}>
+                            <td className="mono">{l.itemSku}</td>
+                            <td style={{ fontWeight: 600 }}>{l.itemName}</td>
+                            <td className="mono">{l.hsnCode ?? '—'}</td>
+                            <td className="num">{l.qty}</td>
+                            <td className="num">{formatInr(l.unitPricePaise)}</td>
+                            <td className="num">{(l.discountBps / 100).toFixed(1)}%</td>
+                            <td className="num">{formatInr(l.taxablePaise)}</td>
+                            <td className="num">{formatInr(l.gstPaise)}</td>
+                            <td className="num" style={{ fontWeight: 700 }}>{formatInr(l.lineTotalPaise)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {inspectedInv.status !== 'CANCELLED' && BigInt(inspectedInv.totalPaise) - BigInt(inspectedInv.paidPaise) > 0n && (
+                    <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'end', flexWrap: 'wrap', padding: '0.75rem', background: 'var(--bg-app)', borderRadius: '6px', border: '1px solid var(--border-silver)' }}>
+                      <div className="field">
+                        <label htmlFor="modal-pay-amt">Receive Payment (₹)</label>
+                        <input id="modal-pay-amt" type="number" step="0.01" className="erp-input mono" value={payAmountRs} onChange={(e) => setPayAmountRs(e.target.value)} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="modal-pay-ref">Receipt Reference</label>
+                        <input id="modal-pay-ref" className="erp-input mono" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+                      </div>
+                      <button
+                        type="button"
+                        className="erp-btn erp-btn-primary"
+                        onClick={async () => {
+                          await onRecordSalesPayment(inspectedInv.id, paiseFromRupeesInput(payAmountRs), payRef || 'RCPT');
+                          setInspectedInv(null);
+                        }}
+                      >
+                        Record Payment
+                      </button>
+                    </div>
+                  )}
+
+                  {inspectedInv.status !== 'CANCELLED' && inspectedInv.lines.length > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.65rem 0.75rem', background: 'var(--bg-app)', borderRadius: '6px', border: '1px solid var(--border-silver)' }}>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--ink-2)' }}>
+                        Need to process a goods return without cancelling the entire bill?
+                      </span>
+                      <button
+                        type="button"
+                        className="erp-btn erp-btn-sm"
+                        onClick={async () => {
+                          const firstLine = inspectedInv.lines[0];
+                          await onCreateCreditNote(inspectedInv.id, {
+                            reason: 'Customer Goods Return',
+                            lines: [{ itemId: firstLine.itemId, qty: 1 }],
+                          });
+                          setInspectedInv(null);
+                        }}
+                      >
+                        Issue Credit Note (Return 1 {inspectedInv.lines[0].itemSku})
+                      </button>
+                    </div>
+                  )}
+
+                  {creditNotes.filter((c) => c.salesInvoiceId === inspectedInv.id).length > 0 && (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--ink-2)' }}>
+                      <strong>Credit Notes Issued:</strong>{' '}
+                      {creditNotes
+                        .filter((c) => c.salesInvoiceId === inspectedInv.id)
+                        .map((c) => `${c.creditNoteNumber} (${formatInr(c.totalPaise)})`)
+                        .join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {modalTab === 'edit' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                  <div className="form-grid">
+                    <div className="field">
+                      <label htmlFor="edit-inv-cust">Customer</label>
+                      <select id="edit-inv-cust" className="erp-select" value={editInvCustomerId} onChange={(e) => setEditInvCustomerId(e.target.value)}>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="edit-inv-date">Invoice Date</label>
+                      <input id="edit-inv-date" type="date" className="erp-input mono" value={editInvDate} onChange={(e) => setEditInvDate(e.target.value)} />
+                    </div>
+                  </div>
+
+                  <div className="erp-table-wrap">
+                    <table className="erp-table">
+                      <thead>
+                        <tr>
+                          <th>Item</th>
+                          <th className="num">Qty</th>
+                          <th className="num">Rate (₹)</th>
+                          <th className="num">Disc (%)</th>
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {editInvLines.map((l, idx) => (
+                          <tr key={`${l.itemId}-${idx}`}>
+                            <td>
+                              <select
+                                className="erp-select"
+                                value={l.itemId}
+                                onChange={(e) => {
+                                  const nextItem = items.find((it) => it.id === e.target.value);
+                                  if (!nextItem) return;
+                                  setEditInvLines((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx
+                                        ? {
+                                            ...row,
+                                            itemId: nextItem.id,
+                                            itemSku: nextItem.sku,
+                                            itemName: nextItem.name,
+                                            hsnCode: nextItem.hsnCode,
+                                            gstRateBps: nextItem.gstRateBps,
+                                          }
+                                        : row,
+                                    ),
+                                  );
+                                }}
+                              >
+                                {items.map((it) => (
+                                  <option key={it.id} value={it.id}>{it.sku} — {it.name}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="num">
+                              <input
+                                type="number"
+                                min={1}
+                                className="erp-input mono"
+                                style={{ width: '75px' }}
+                                value={l.qty}
+                                onChange={(e) =>
+                                  setEditInvLines((prev) =>
+                                    prev.map((row, rIdx) => (rIdx === idx ? { ...row, qty: Number(e.target.value) || 1 } : row)),
+                                  )
+                                }
+                              />
+                            </td>
+                            <td className="num">
+                              <input
+                                type="number"
+                                step="0.01"
+                                className="erp-input mono"
+                                style={{ width: '100px' }}
+                                value={l.unitPriceRs}
+                                onChange={(e) =>
+                                  setEditInvLines((prev) =>
+                                    prev.map((row, rIdx) => (rIdx === idx ? { ...row, unitPriceRs: e.target.value } : row)),
+                                  )
+                                }
+                              />
+                            </td>
+                            <td className="num">
+                              <input
+                                type="number"
+                                min={0}
+                                max={90}
+                                className="erp-input mono"
+                                style={{ width: '70px' }}
+                                value={l.discountPct}
+                                onChange={(e) =>
+                                  setEditInvLines((prev) =>
+                                    prev.map((row, rIdx) => (rIdx === idx ? { ...row, discountPct: Number(e.target.value) || 0 } : row)),
+                                  )
+                                }
+                              />
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-sm erp-btn-icon"
+                                disabled={editInvLines.length <= 1}
+                                onClick={() => setEditInvLines((prev) => prev.filter((_, rIdx) => rIdx !== idx))}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn-sm"
+                      onClick={() => {
+                        const first = items[0];
+                        if (!first) return;
+                        setEditInvLines((prev) => [
+                          ...prev,
+                          {
+                            itemId: first.id,
+                            itemSku: first.sku,
+                            itemName: first.name,
+                            hsnCode: first.hsnCode,
+                            qty: 1,
+                            unitPriceRs: '100.00',
+                            discountPct: 0,
+                            gstRateBps: first.gstRateBps,
+                          },
+                        ]);
+                      }}
+                    >
+                      <Plus size={13} />
+                      Add Line
+                    </button>
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn-primary"
+                      onClick={async () => {
+                        await onUpdateSalesInvoice(inspectedInv.id, {
+                          customerId: editInvCustomerId,
+                          invoiceDate: editInvDate,
+                          lines: editInvLines.map((l) => ({
+                            itemId: l.itemId,
+                            qty: l.qty,
+                            unitPricePaise: paiseFromRupeesInput(l.unitPriceRs),
+                            discountBps: Math.round(l.discountPct * 100),
+                          })),
+                        });
+                        setInspectedInv(null);
+                      }}
+                    >
+                      Save Invoice Changes
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {modalTab === 'print' && renderPrintableSheet(inspectedInv)}
             </div>
-            <div className="erp-modal-footer">
-              <button type="button" className="erp-btn" onClick={() => setSubTab('print-layout')}>Customize Layout</button>
+
+            <div className="erp-modal-footer no-print">
+              <button type="button" className="erp-btn" onClick={() => { setInspectedInv(null); setSubTab('print-layout'); }}>Customize Layout</button>
               <button type="button" className="erp-btn" onClick={() => setInspectedInv(null)}>Close</button>
             </div>
           </div>

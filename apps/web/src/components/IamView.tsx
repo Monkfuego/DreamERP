@@ -16,7 +16,6 @@ interface IamViewProps {
   branches: BranchDto[];
   onCreateUser: (req: CreateIamUserRequest) => Promise<void>;
   onUpdateUser: (userId: string, req: UpdateIamUserRequest) => Promise<void>;
-  onSwitchRole: (role: UserRole) => void;
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -34,7 +33,6 @@ export function IamView({
   branches,
   onCreateUser,
   onUpdateUser,
-  onSwitchRole,
 }: IamViewProps) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -72,26 +70,26 @@ export function IamView({
         <div className="erp-panel-header">
           <h2 id="iam-session-heading" className="erp-panel-title">
             <ShieldCheck size={15} strokeWidth={1.7} />
-            Active Operator Session & Access Boundaries
+            Active Staff Session & Access Boundaries
           </h2>
-          <StatusStamp status={isOwner ? 'FULL OWNER AUTHORITY' : 'SCOPED OPERATOR'} />
+          <StatusStamp status={isOwner ? 'FULL OWNER AUTHORITY' : 'ROLE-SCOPED ACCESS'} />
         </div>
         <div className="erp-panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem', fontSize: '0.82rem' }}>
           <div>
-            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Current Active Role</div>
+            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Signed-In Role</div>
             <div style={{ fontWeight: 700, marginTop: '0.15rem' }}>{ROLE_LABELS[currentRole]}</div>
           </div>
           <div>
-            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Database Tenant Isolation</div>
-            <div className="mono" style={{ marginTop: '0.15rem' }}>PostgreSQL RLS (app.tenant_id)</div>
+            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Company Data Security</div>
+            <div style={{ fontWeight: 600, marginTop: '0.15rem' }}>Isolated Company Workspace</div>
           </div>
           <div>
-            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Identity Provider</div>
-            <div className="mono" style={{ marginTop: '0.15rem' }}>Keycloak OIDC + MFA Claims</div>
+            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Access Control</div>
+            <div style={{ fontWeight: 600, marginTop: '0.15rem' }}>Role-Locked Staff Sign-In</div>
           </div>
           <div>
-            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Maker-Checker Rule</div>
-            <div style={{ marginTop: '0.15rem' }}>POs above operator limit escalate to Owner</div>
+            <div style={{ color: 'var(--ink-3)', fontSize: '0.72rem' }}>Approval Rule</div>
+            <div style={{ marginTop: '0.15rem' }}>POs above staff limit escalate to Owner</div>
           </div>
         </div>
       </section>
@@ -101,12 +99,12 @@ export function IamView({
         <div className="erp-panel-header">
           <h2 id="iam-users-heading" className="erp-panel-title">
             <Lock size={15} strokeWidth={1.7} />
-            Operator Powers, Approval Limits & Permissions ({users.length})
+            Staff Directory, Approval Limits & Permissions ({users.length})
           </h2>
           {!isOwner && (
             <span style={{ fontSize: '0.75rem', color: 'var(--warn-tx)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
               <ShieldAlert size={13} />
-              Switch to Owner role to edit operator powers
+              Only the Owner can modify staff permissions
             </span>
           )}
         </div>
@@ -158,14 +156,6 @@ export function IamView({
                   </td>
                   <td>
                     <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="erp-btn erp-btn-sm"
-                        onClick={() => onSwitchRole(u.role)}
-                        title="Preview DreamERP as this operator"
-                      >
-                        Test Role
-                      </button>
                       {isOwner && u.role !== 'owner' && (
                         <>
                           <button

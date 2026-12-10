@@ -71,6 +71,8 @@ export interface ItemDto {
   hsnCode?: string;
   baseUnit: string;
   gstRateBps: number;
+  sellingPricePaise?: string;
+  mrpPaise?: string;
   trackBatch: boolean;
   weightGrams?: number;
   volumeCm3?: number;
@@ -427,13 +429,28 @@ export interface SalesInvoiceDto {
   customerId: string;
   customerName: string;
   customerGstin?: string;
+  placeOfSupply?: string;
+  vehicleNumber?: string;
   subtotalPaise: string;
   gstPaise: string;
   totalPaise: string;
   paidPaise: string;
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID';
+  status: 'POSTED' | 'CANCELLED';
   lines: SalesInvoiceLineDto[];
   createdAt: string;
+}
+
+export interface GstSummaryDto {
+  outwardTaxablePaise: string;
+  outwardGstPaise: string;
+  outwardTotalPaise: string;
+  outwardCount: number;
+  inwardTaxablePaise: string;
+  inwardItcPaise: string;
+  inwardTotalPaise: string;
+  inwardCount: number;
+  netGstPayablePaise: string;
 }
 
 export interface CreateSalesInvoiceRequest {
@@ -441,6 +458,48 @@ export interface CreateSalesInvoiceRequest {
   branchId: string;
   invoiceNumber?: string;
   paymentMode?: 'CREDIT' | 'CASH' | 'UPI';
+  placeOfSupply?: string;
+  vehicleNumber?: string;
+  lines: Array<{
+    itemId: string;
+    qty: number;
+    unitPricePaise: string;
+    discountBps?: number;
+  }>;
+}
+
+export interface UpdateSupplierRequest {
+  name?: string;
+  gstin?: string;
+  phone?: string;
+  email?: string;
+  paymentDays?: number;
+  tallyName?: string;
+}
+
+export interface UpdateItemRequest {
+  sku?: string;
+  name?: string;
+  hsnCode?: string;
+  baseUnit?: string;
+  gstRateBps?: number;
+  sellingPricePaise?: string;
+  mrpPaise?: string;
+  trackBatch?: boolean;
+  tallyName?: string;
+}
+
+export interface UpdateCustomerRequest {
+  name?: string;
+  gstin?: string;
+  phone?: string;
+  city?: string;
+  creditLimitPaise?: string;
+}
+
+export interface UpdateSalesInvoiceRequest {
+  customerId?: string;
+  invoiceDate?: string;
   lines: Array<{
     itemId: string;
     qty: number;
@@ -465,8 +524,108 @@ export interface QuickStockMovementRequest {
   qty: number;
   unitCostPaise?: string;
   batchNumber?: string;
+  expiryDate?: string;
   reason?: string;
 }
+
+export interface CreditNoteRequest {
+  reason: string;
+  lines: Array<{
+    itemId: string;
+    qty: number;
+  }>;
+}
+
+export interface CreditNoteDto {
+  id: string;
+  creditNoteNumber: string;
+  salesInvoiceId: string;
+  invoiceNumber: string;
+  customerId: string;
+  customerName: string;
+  reason: string;
+  subtotalPaise: string;
+  gstPaise: string;
+  totalPaise: string;
+  createdAt: string;
+}
+
+export interface CreateManualJournalRequest {
+  postingDate?: string;
+  narration: string;
+  lines: Array<{
+    accountCode: string;
+    accountName: string;
+    debitPaise: string;
+    creditPaise: string;
+  }>;
+}
+
+export interface PartyAgingRowDto {
+  partyId: string;
+  partyName: string;
+  kind: 'CUSTOMER' | 'SUPPLIER';
+  currentPaise: string;
+  days31To60Paise: string;
+  days60PlusPaise: string;
+  totalOutstandingPaise: string;
+}
+
+export interface AccountingReportsDto {
+  profitAndLoss: {
+    salesRevenuePaise: string;
+    cogsAndPurchasesPaise: string;
+    operatingExpensesPaise: string;
+    netProfitPaise: string;
+  };
+  balanceSheet: {
+    cashAndBankPaise: string;
+    accountsReceivablePaise: string;
+    inventoryValuationPaise: string;
+    totalAssetsPaise: string;
+    accountsPayablePaise: string;
+    netGstLiabilityPaise: string;
+    retainedEarningsPaise: string;
+  };
+  aging: PartyAgingRowDto[];
+}
+
+export interface BatchLotDto {
+  id: string;
+  branchId: string;
+  branchName: string;
+  itemId: string;
+  itemSku: string;
+  itemName: string;
+  batchNumber: string;
+  expiryDate: string;
+  qtyRemaining: number;
+  unitCostPaise: string;
+  daysToExpiry: number;
+}
+
+export interface DocumentExtractionRequest {
+  docType: 'SUPPLIER_QUOTE' | 'SUPPLIER_BILL';
+  rawText: string;
+}
+
+export interface DocumentExtractionResultDto {
+  docType: 'SUPPLIER_QUOTE' | 'SUPPLIER_BILL';
+  detectedPartyName?: string;
+  detectedDocumentNumber?: string;
+  detectedDate?: string;
+  confidenceScore: number;
+  lines: Array<{
+    skuOrDescription: string;
+    matchedItemId?: string;
+    matchedItemName?: string;
+    hsnCode?: string;
+    qty: number;
+    unitPricePaise: string;
+    gstRateBps: number;
+  }>;
+}
+
 
 
 

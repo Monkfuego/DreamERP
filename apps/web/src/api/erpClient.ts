@@ -1,15 +1,23 @@
 import type {
+  AccountingReportsDto,
   AllocateLandedCostRequest,
   AuditLogDto,
+  BatchLotDto,
   BranchDto,
   CreateGrnRequest,
   CreateIamUserRequest,
   CreateInvoiceRequest,
+  CreateManualJournalRequest,
   CreatePoFromQuoteRequest,
   CreateQuoteRequest,
   CreateSalesInvoiceRequest,
+  CreditNoteDto,
+  CreditNoteRequest,
   CustomerDto,
+  DocumentExtractionRequest,
+  DocumentExtractionResultDto,
   GoodsReceiptDto,
+  GstSummaryDto,
   IamUserDto,
   ItemDto,
   JournalEntryDto,
@@ -27,7 +35,11 @@ import type {
   SyncBatchResponse,
   SyncMutation,
   TransferStockRequest,
+  UpdateCustomerRequest,
   UpdateIamUserRequest,
+  UpdateItemRequest,
+  UpdateSalesInvoiceRequest,
+  UpdateSupplierRequest,
   UserRole,
 } from '@dream-erp/api-contracts';
 import { SyncEngine, type OutboxStorage } from '@dream-erp/sync-client';
@@ -151,12 +163,26 @@ export class ErpApiClient {
     });
   }
 
+  updateSupplier(supplierId: string, data: UpdateSupplierRequest) {
+    return this.request<SupplierDto>(`/masters/suppliers/${supplierId}/update`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   listItems() {
     return this.request<ItemDto[]>('/masters/items');
   }
 
   createItem(data: Omit<ItemDto, 'id'>) {
     return this.request<ItemDto>('/masters/items', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  updateItem(itemId: string, data: UpdateItemRequest) {
+    return this.request<ItemDto>(`/masters/items/${itemId}/update`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -276,12 +302,80 @@ export class ErpApiClient {
     });
   }
 
+  updateCustomer(customerId: string, data: UpdateCustomerRequest) {
+    return this.request<CustomerDto>(`/sales/customers/${customerId}/update`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   listSalesInvoices() {
     return this.request<SalesInvoiceDto[]>('/sales/invoices');
   }
 
   createSalesInvoice(data: CreateSalesInvoiceRequest) {
     return this.request<SalesInvoiceDto>('/sales/invoices', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  updateSalesInvoice(invoiceId: string, data: UpdateSalesInvoiceRequest) {
+    return this.request<SalesInvoiceDto>(`/sales/invoices/${invoiceId}/update`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  recordSalesPayment(invoiceId: string, data: RecordPaymentRequest) {
+    return this.request<SalesInvoiceDto>(`/sales/invoices/${invoiceId}/payments`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  cancelSalesInvoice(invoiceId: string) {
+    return this.request<SalesInvoiceDto>(`/sales/invoices/${invoiceId}/cancel`, {
+      method: 'POST',
+    });
+  }
+
+  getGstSummary() {
+    return this.request<GstSummaryDto>('/accounting/gst-summary');
+  }
+
+  getAccountingReports() {
+    return this.request<AccountingReportsDto>('/accounting/reports');
+  }
+
+  createManualJournal(data: CreateManualJournalRequest) {
+    return this.request<JournalEntryDto>('/accounting/journals', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  exportTallyXml() {
+    return this.request<{ xml: string }>('/accounting/tally-xml');
+  }
+
+  listCreditNotes() {
+    return this.request<CreditNoteDto[]>('/sales/credit-notes');
+  }
+
+  createCreditNote(invoiceId: string, data: CreditNoteRequest) {
+    return this.request<CreditNoteDto>(`/sales/invoices/${invoiceId}/credit-note`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  listBatches() {
+    return this.request<BatchLotDto[]>('/inventory/batches');
+  }
+
+  extractDocument(data: DocumentExtractionRequest) {
+    return this.request<DocumentExtractionResultDto>('/procurement/extract-document', {
       method: 'POST',
       body: JSON.stringify(data),
     });

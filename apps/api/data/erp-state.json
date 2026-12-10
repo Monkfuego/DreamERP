@@ -1,0 +1,773 @@
+{
+  "00000000-0000-0000-0000-000000000001": {
+    "tenantName": "Apex MedSupply Distributors Pvt Ltd",
+    "branches": [
+      {
+        "id": "00000000-0000-0000-0000-000000000011",
+        "code": "MUM-HQ",
+        "name": "Mumbai Andheri Hub",
+        "address": "MIDC Cross Rd B, Andheri East, Mumbai 400093",
+        "isDefault": true
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000012",
+        "code": "PUN-WH",
+        "name": "Pune Chakan Warehouse",
+        "address": "Phase II Industrial Area, Chakan, Pune 410501",
+        "isDefault": false
+      }
+    ],
+    "users": [
+      {
+        "id": "00000000-0000-0000-0000-000000000101",
+        "fullName": "Rajesh Sharma",
+        "email": "rajesh@apexmed.in",
+        "role": "owner",
+        "branchName": "All Branches",
+        "approvalLimitPaise": "1000000000",
+        "mfaEnabled": true,
+        "isActive": true,
+        "permissions": [
+          "cockpit",
+          "quotes",
+          "po.approve",
+          "grn.post",
+          "landed_cost",
+          "invoice.match",
+          "tally.export",
+          "iam.manage"
+        ]
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000102",
+        "fullName": "Priya Nair",
+        "email": "priya@apexmed.in",
+        "role": "procurement_manager",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "approvalLimitPaise": "5000000",
+        "mfaEnabled": true,
+        "isActive": true,
+        "permissions": [
+          "quotes",
+          "po.create",
+          "po.approve_limited",
+          "landed_cost"
+        ]
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000103",
+        "fullName": "Vikram Patel",
+        "email": "vikram@apexmed.in",
+        "role": "warehouse_manager",
+        "branchId": "00000000-0000-0000-0000-000000000012",
+        "branchName": "Pune Chakan Warehouse",
+        "approvalLimitPaise": "0",
+        "mfaEnabled": false,
+        "isActive": true,
+        "permissions": [
+          "grn.post",
+          "stock.view"
+        ]
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000104",
+        "fullName": "Anita Desai",
+        "email": "anita@apexmed.in",
+        "role": "accounts_manager",
+        "branchName": "All Branches",
+        "approvalLimitPaise": "2500000",
+        "mfaEnabled": true,
+        "isActive": true,
+        "permissions": [
+          "invoice.match",
+          "payment.record",
+          "landed_cost",
+          "tally.export"
+        ]
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000106",
+        "fullName": "CA Suresh Mehta",
+        "email": "suresh.ca@mehtaassociates.in",
+        "role": "external_ca",
+        "branchName": "All Branches (Read-Only)",
+        "approvalLimitPaise": "0",
+        "mfaEnabled": true,
+        "isActive": true,
+        "accessExpiresAt": "2027-03-31",
+        "permissions": [
+          "journals.read",
+          "tally.export",
+          "audit.read"
+        ]
+      }
+    ],
+    "suppliers": [
+      {
+        "id": "00000000-0000-0000-0000-000000000021",
+        "code": "SUP-MED01",
+        "name": "MedLine Healthcare Pvt Ltd",
+        "gstin": "27AAACM9876E1Z2",
+        "phone": "+91 22 4012 8800",
+        "email": "dispatch@medlineindia.in",
+        "paymentDays": 30,
+        "tallyName": "MedLine Healthcare Pvt Ltd"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000022",
+        "code": "SUP-STE02",
+        "name": "SterilePack Surgicals LLP",
+        "gstin": "24AABFS4412K1Z8",
+        "phone": "+91 79 2658 1190",
+        "email": "orders@sterilepack.co.in",
+        "paymentDays": 45,
+        "tallyName": "SterilePack Surgicals LLP"
+      }
+    ],
+    "customers": [
+      {
+        "id": "00000000-0000-0000-0000-000000000201",
+        "code": "CUST-APO01",
+        "name": "Apollo City Hospital & Trauma",
+        "gstin": "27AAACA8821B1Z9",
+        "phone": "+91 22 6120 4400",
+        "city": "Mumbai",
+        "creditLimitPaise": "25000000",
+        "outstandingPaise": "105280"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000202",
+        "code": "CUST-LIF02",
+        "name": "LifeCare Medicals & Surgicals",
+        "gstin": "27AABFL3310M1Z4",
+        "phone": "+91 20 2566 9100",
+        "city": "Pune",
+        "creditLimitPaise": "10000000",
+        "outstandingPaise": "0"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000203",
+        "code": "CUST-SAH03",
+        "name": "Sahyadri Diagnostic Clinics",
+        "gstin": "27AADCS7741P1Z1",
+        "phone": "+91 22 2890 1122",
+        "city": "Thane",
+        "creditLimitPaise": "15000000",
+        "outstandingPaise": "0"
+      }
+    ],
+    "items": [
+      {
+        "id": "00000000-0000-0000-0000-000000000031",
+        "sku": "SURG-GLV-NIT-M",
+        "name": "Nitrile Examination Gloves (Box/100)",
+        "hsnCode": "40151900",
+        "baseUnit": "BOX",
+        "gstRateBps": 1200,
+        "sellingPricePaise": "32000",
+        "mrpPaise": "39000",
+        "trackBatch": true,
+        "weightGrams": 620,
+        "volumeCm3": 1800,
+        "tallyName": "Nitrile Gloves Box 100"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000032",
+        "sku": "SURG-CAN-20G",
+        "name": "IV Cannula 20G with Wings (Pack/50)",
+        "hsnCode": "90183930",
+        "baseUnit": "PACK",
+        "gstRateBps": 1200,
+        "sellingPricePaise": "62000",
+        "mrpPaise": "75000",
+        "trackBatch": true,
+        "weightGrams": 410,
+        "volumeCm3": 1250,
+        "tallyName": "IV Cannula 20G Pack 50"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000033",
+        "sku": "SURG-GAZ-10X10",
+        "name": "Sterile Gauze Swabs 10x10cm (Pack/100)",
+        "hsnCode": "30059040",
+        "baseUnit": "PACK",
+        "gstRateBps": 500,
+        "sellingPricePaise": "18500",
+        "mrpPaise": "22500",
+        "trackBatch": true,
+        "weightGrams": 350,
+        "volumeCm3": 2200,
+        "tallyName": "Sterile Gauze Swabs 10x10"
+      }
+    ],
+    "quotes": [
+      {
+        "id": "00000000-0000-0000-0000-000000000041",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "quoteNumber": "QT-MED-2026-014",
+        "version": 1,
+        "status": "APPROVED",
+        "validUntil": "2026-12-31",
+        "leadTimeDays": 3,
+        "freightTerms": "Ex-Works Bhiwandi (Freight Extra)",
+        "extractedByAi": true,
+        "lines": [
+          {
+            "id": "aa122d93-a112-46f5-96d6-243f14424d05",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "qty": 100,
+            "unitPricePaise": "24500",
+            "gstRateBps": 1200
+          },
+          {
+            "id": "d9379119-745d-4351-bd61-4c6abbe0ffdf",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "qty": 50,
+            "unitPricePaise": "48000",
+            "gstRateBps": 1200
+          }
+        ],
+        "totalBasePaise": "4850000",
+        "estimatedFreightPaise": "185000",
+        "totalLandedPaise": "5035000",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000042",
+        "supplierId": "00000000-0000-0000-0000-000000000022",
+        "supplierName": "SterilePack Surgicals LLP",
+        "quoteNumber": "QT-STE-2026-089",
+        "version": 1,
+        "status": "APPROVED",
+        "validUntil": "2026-12-25",
+        "leadTimeDays": 5,
+        "freightTerms": "FOR Mumbai (Includes Transit Insurance)",
+        "extractedByAi": false,
+        "lines": [
+          {
+            "id": "a3616a2c-ce69-4fdd-9546-49def3db1a26",
+            "itemId": "00000000-0000-0000-0000-000000000033",
+            "itemSku": "SURG-GAZ-10X10",
+            "itemName": "Sterile Gauze Swabs 10x10cm (Pack/100)",
+            "qty": 200,
+            "unitPricePaise": "14000",
+            "gstRateBps": 500
+          },
+          {
+            "id": "8723b0f3-1834-48d7-8bed-0dd9f0a412e8",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "qty": 100,
+            "unitPricePaise": "25200",
+            "gstRateBps": 1200
+          }
+        ],
+        "totalBasePaise": "5320000",
+        "estimatedFreightPaise": "0",
+        "totalLandedPaise": "5320000",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      }
+    ],
+    "purchaseOrders": [
+      {
+        "id": "00000000-0000-0000-0000-000000000051",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "poNumber": "PO-2026-0001",
+        "quoteId": "00000000-0000-0000-0000-000000000041",
+        "quoteVersion": 1,
+        "status": "RECEIVED",
+        "totalPaise": "4850000",
+        "createdById": "00000000-0000-0000-0000-000000000102",
+        "approvedById": "00000000-0000-0000-0000-000000000101",
+        "approvedAt": "2026-12-10T14:17:32.755Z",
+        "version": 2,
+        "lines": [
+          {
+            "id": "cd3743d4-e9fe-44f7-b3eb-fade965d2940",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "orderedQty": 100,
+            "receivedQty": 100,
+            "unitPricePaise": "24500",
+            "gstRateBps": 1200
+          },
+          {
+            "id": "75a0fa38-2e9d-44df-9acd-53a59de9d5b7",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "orderedQty": 50,
+            "receivedQty": 50,
+            "unitPricePaise": "48000",
+            "gstRateBps": 1200
+          }
+        ],
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000052",
+        "branchId": "00000000-0000-0000-0000-000000000012",
+        "branchName": "Pune Chakan Warehouse",
+        "supplierId": "00000000-0000-0000-0000-000000000022",
+        "supplierName": "SterilePack Surgicals LLP",
+        "poNumber": "PO-2026-0002",
+        "quoteId": "00000000-0000-0000-0000-000000000042",
+        "quoteVersion": 1,
+        "status": "PENDING_APPROVAL",
+        "totalPaise": "5320000",
+        "createdById": "00000000-0000-0000-0000-000000000102",
+        "version": 1,
+        "lines": [
+          {
+            "id": "3cf5e5cd-17ac-4ebd-90dc-5751d908e345",
+            "itemId": "00000000-0000-0000-0000-000000000033",
+            "itemSku": "SURG-GAZ-10X10",
+            "itemName": "Sterile Gauze Swabs 10x10cm (Pack/100)",
+            "orderedQty": 200,
+            "receivedQty": 0,
+            "unitPricePaise": "14000",
+            "gstRateBps": 500
+          },
+          {
+            "id": "ddf9a0d0-3ef4-444f-8d2a-d1d170fd9dee",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "orderedQty": 100,
+            "receivedQty": 0,
+            "unitPricePaise": "25200",
+            "gstRateBps": 1200
+          }
+        ],
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      }
+    ],
+    "goodsReceipts": [
+      {
+        "id": "00000000-0000-0000-0000-000000000061",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "poId": "00000000-0000-0000-0000-000000000051",
+        "poNumber": "PO-2026-0001",
+        "grnNumber": "GRN-2026-0001",
+        "status": "POSTED",
+        "provisional": false,
+        "receivedAt": "2026-12-10T14:17:32.755Z",
+        "version": 1,
+        "lines": [
+          {
+            "id": "1176d2de-ec61-4140-ada8-99c903242331",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "acceptedQty": 100,
+            "rejectedQty": 0,
+            "unitPricePaise": "24500",
+            "batchNumber": "B-NIT-2611",
+            "expiryDate": "2029-11-30"
+          },
+          {
+            "id": "0f94514d-1d02-414d-9a15-263bc3fbda8d",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "acceptedQty": 50,
+            "rejectedQty": 0,
+            "unitPricePaise": "48000",
+            "batchNumber": "B-IVC-2609",
+            "expiryDate": "2029-09-30"
+          }
+        ],
+        "totalBasePaise": "4850000",
+        "landedCostAllocatedPaise": "185000"
+      }
+    ],
+    "stockMovements": [
+      {
+        "id": "50c259ed-1e39-4c9c-b43b-62b4b8de138d",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000032",
+        "itemSku": "SURG-CAN-20G",
+        "itemName": "IV Cannula 20G with Wings (Pack/50)",
+        "movementType": "ISSUE",
+        "qtyDelta": -1,
+        "unitCostPaise": "49830",
+        "totalValuePaise": "-49830",
+        "sourceType": "SALES_ORDER",
+        "sourceId": "34cf6f5a-53c7-4abd-91ff-38c6c8db88c3",
+        "createdAt": "2026-12-10T14:18:17.138Z"
+      },
+      {
+        "id": "1c80f346-b791-43f3-8ea0-76817999e8d7",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000031",
+        "itemSku": "SURG-GLV-NIT-M",
+        "itemName": "Nitrile Examination Gloves (Box/100)",
+        "movementType": "ISSUE",
+        "qtyDelta": -1,
+        "unitCostPaise": "25434",
+        "totalValuePaise": "-25434",
+        "sourceType": "SALES_ORDER",
+        "sourceId": "34cf6f5a-53c7-4abd-91ff-38c6c8db88c3",
+        "createdAt": "2026-12-10T14:18:17.138Z"
+      },
+      {
+        "id": "0c80198c-ce67-4867-a891-9863aa5a2473",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000031",
+        "itemSku": "SURG-GLV-NIT-M",
+        "itemName": "Nitrile Examination Gloves (Box/100)",
+        "batchNumber": "B-NIT-2611",
+        "movementType": "RECEIPT",
+        "qtyDelta": 100,
+        "unitCostPaise": "24500",
+        "totalValuePaise": "2450000",
+        "sourceType": "GRN",
+        "sourceId": "00000000-0000-0000-0000-000000000061",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      },
+      {
+        "id": "2874913b-26c0-4840-a603-b11b8bec06ae",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000032",
+        "itemSku": "SURG-CAN-20G",
+        "itemName": "IV Cannula 20G with Wings (Pack/50)",
+        "batchNumber": "B-IVC-2609",
+        "movementType": "RECEIPT",
+        "qtyDelta": 50,
+        "unitCostPaise": "48000",
+        "totalValuePaise": "2400000",
+        "sourceType": "GRN",
+        "sourceId": "00000000-0000-0000-0000-000000000061",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      },
+      {
+        "id": "9982dc0b-060d-4708-85e8-39fcb3545fdc",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000031",
+        "itemSku": "SURG-GLV-NIT-M",
+        "itemName": "Nitrile Examination Gloves (Box/100)",
+        "batchNumber": "B-NIT-2611",
+        "movementType": "LANDED_COST_ADJUST",
+        "qtyDelta": 0,
+        "unitCostPaise": "25434",
+        "totalValuePaise": "93454",
+        "sourceType": "LANDED_COST",
+        "sourceId": "00000000-0000-0000-0000-000000000071",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      },
+      {
+        "id": "515f5fa7-a8f8-41c3-9240-620fa2d4eff0",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000032",
+        "itemSku": "SURG-CAN-20G",
+        "itemName": "IV Cannula 20G with Wings (Pack/50)",
+        "batchNumber": "B-IVC-2609",
+        "movementType": "LANDED_COST_ADJUST",
+        "qtyDelta": 0,
+        "unitCostPaise": "49830",
+        "totalValuePaise": "91546",
+        "sourceType": "LANDED_COST",
+        "sourceId": "00000000-0000-0000-0000-000000000071",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      }
+    ],
+    "landedCosts": [
+      {
+        "id": "00000000-0000-0000-0000-000000000071",
+        "grnId": "00000000-0000-0000-0000-000000000061",
+        "grnNumber": "GRN-2026-0001",
+        "allocationMethod": "VALUE",
+        "totalChargesPaise": "185000",
+        "itcEligiblePaise": "0",
+        "stockCapitalizedPaise": "185000",
+        "status": "POSTED",
+        "charges": [
+          {
+            "id": "689e13dd-e31f-4077-8e6a-c19b3cff6ac5",
+            "chargeType": "FREIGHT",
+            "amountPaise": "145000",
+            "isItcEligible": false,
+            "description": "Inbound road freight Bhiwandi → Andheri"
+          },
+          {
+            "id": "5ef8fe10-1237-4efa-88fc-8599289bfd69",
+            "chargeType": "LOADING_HANDLING",
+            "amountPaise": "40000",
+            "isItcEligible": false,
+            "description": "Unloading & bay handling"
+          }
+        ],
+        "lineAllocations": [
+          {
+            "lineId": "2af761d3-5852-4341-98d6-456d3ca5375c",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "allocatedChargePaise": "93454",
+            "newUnitCostPaise": "25434"
+          },
+          {
+            "lineId": "aacaddca-820a-4941-8d8e-104d4c3618a9",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "allocatedChargePaise": "91546",
+            "newUnitCostPaise": "49830"
+          }
+        ],
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      }
+    ],
+    "invoices": [
+      {
+        "id": "790d1e4b-aa29-4a31-b127-fc79d7f26f6c",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "poId": "00000000-0000-0000-0000-000000000051",
+        "poNumber": "PO-2026-0001",
+        "invoiceNumber": "INV/ML/26-27/0412",
+        "invoiceDate": "2026-12-08",
+        "dueDate": "2027-01-07",
+        "subtotalPaise": "4850000",
+        "gstPaise": "582000",
+        "totalPaise": "5432000",
+        "paidPaise": "0",
+        "matchStatus": "MATCHED",
+        "paymentStatus": "UNPAID",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      }
+    ],
+    "salesInvoices": [
+      {
+        "id": "34cf6f5a-53c7-4abd-91ff-38c6c8db88c3",
+        "invoiceNumber": "INV-26-0001",
+        "invoiceDate": "2026-12-10",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "customerId": "00000000-0000-0000-0000-000000000201",
+        "customerName": "Apollo City Hospital & Trauma",
+        "customerGstin": "27AAACA8821B1Z9",
+        "placeOfSupply": "27 — Mumbai",
+        "subtotalPaise": "94000",
+        "gstPaise": "11280",
+        "totalPaise": "105280",
+        "paidPaise": "0",
+        "paymentStatus": "UNPAID",
+        "status": "POSTED",
+        "lines": [
+          {
+            "id": "6d9f3459-6881-4ed8-bd01-cfe05ed15124",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "hsnCode": "40151900",
+            "qty": 1,
+            "unitPricePaise": "32000",
+            "discountBps": 0,
+            "gstRateBps": 1200,
+            "taxablePaise": "32000",
+            "gstPaise": "3840",
+            "lineTotalPaise": "35840"
+          },
+          {
+            "id": "0ce7d64a-2081-4313-8f29-70bd5eb38548",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "hsnCode": "90183930",
+            "qty": 1,
+            "unitPricePaise": "62000",
+            "discountBps": 0,
+            "gstRateBps": 1200,
+            "taxablePaise": "62000",
+            "gstPaise": "7440",
+            "lineTotalPaise": "69440"
+          }
+        ],
+        "createdAt": "2026-12-10T14:18:17.138Z"
+      }
+    ],
+    "creditNotes": [],
+    "batchLots": [
+      {
+        "id": "2113fba3-f7d4-4f4a-bcb5-cc14364be686",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000031",
+        "itemSku": "SURG-GLV-NIT-M",
+        "itemName": "Nitrile Examination Gloves (Box/100)",
+        "batchNumber": "B-NIT-2611",
+        "expiryDate": "2027-02-15",
+        "qtyRemaining": 100,
+        "unitCostPaise": "25434",
+        "daysToExpiry": 67
+      },
+      {
+        "id": "fa14fc77-87a3-423e-a30e-2538558fcced",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000032",
+        "itemSku": "SURG-CAN-20G",
+        "itemName": "IV Cannula 20G with Wings (Pack/50)",
+        "batchNumber": "B-IVC-2609",
+        "expiryDate": "2029-09-30",
+        "qtyRemaining": 50,
+        "unitCostPaise": "49830",
+        "daysToExpiry": 1025
+      }
+    ],
+    "journals": [
+      {
+        "id": "719a7c0d-7661-4b91-864f-3d3f0321dde5",
+        "entryNumber": "JV-2026-0003",
+        "postingDate": "2026-12-10",
+        "sourceType": "SALES_INVOICE",
+        "sourceId": "34cf6f5a-53c7-4abd-91ff-38c6c8db88c3",
+        "narration": "Sales Tax Invoice INV-26-0001 — Apollo City Hospital & Trauma",
+        "lines": [
+          {
+            "id": "6de7153c-adf3-4d30-8f4a-c33c329b1d09",
+            "accountCode": "1200",
+            "accountName": "Accounts Receivable — Apollo City Hospital & Trauma",
+            "debitPaise": "105280",
+            "creditPaise": "0"
+          },
+          {
+            "id": "977fe801-b99c-473e-b3df-bd13d5c5b596",
+            "accountCode": "4000",
+            "accountName": "Sales Revenue",
+            "debitPaise": "0",
+            "creditPaise": "94000"
+          },
+          {
+            "id": "a440d9bf-632a-4056-b806-b2e855c6cb21",
+            "accountCode": "2210",
+            "accountName": "Output GST Payable",
+            "debitPaise": "0",
+            "creditPaise": "11280"
+          }
+        ],
+        "createdAt": "2026-12-10T14:18:17.138Z"
+      },
+      {
+        "id": "d6c6c408-0070-49e1-baad-128823ca3c9c",
+        "entryNumber": "JV-2026-0002",
+        "postingDate": "2026-12-10",
+        "sourceType": "LANDED_COST",
+        "sourceId": "00000000-0000-0000-0000-000000000071",
+        "narration": "Landed cost allocation (VALUE) on GRN-2026-0001",
+        "lines": [
+          {
+            "id": "8d172f41-bca6-4ddb-a105-93597aa042aa",
+            "accountCode": "1300",
+            "accountName": "Inventory Asset (Landed Cost Capitalized)",
+            "debitPaise": "185000",
+            "creditPaise": "0"
+          },
+          {
+            "id": "c4de4c1a-0b92-4cae-9714-29af9e2294af",
+            "accountCode": "2120",
+            "accountName": "Freight & Clearing Charges Payable",
+            "debitPaise": "0",
+            "creditPaise": "185000"
+          }
+        ],
+        "createdAt": "2026-12-10T14:17:32.756Z"
+      },
+      {
+        "id": "38d8b2a6-42bd-481d-b708-6c4c61e60e61",
+        "entryNumber": "JV-2026-0001",
+        "postingDate": "2026-12-10",
+        "sourceType": "GRN",
+        "sourceId": "00000000-0000-0000-0000-000000000061",
+        "narration": "Goods Receipt GRN-2026-0001 (PO-2026-0001)",
+        "lines": [
+          {
+            "id": "b92aa2c5-703d-41c6-81e0-b7572d7a63c4",
+            "accountCode": "1300",
+            "accountName": "Inventory Asset (Stock-in-Hand)",
+            "debitPaise": "4850000",
+            "creditPaise": "0"
+          },
+          {
+            "id": "2b5a28ef-5d86-4e7e-baa3-a2120bb83be5",
+            "accountCode": "2110",
+            "accountName": "GRN Clearing / Unbilled Payables",
+            "debitPaise": "0",
+            "creditPaise": "4850000"
+          }
+        ],
+        "createdAt": "2026-12-10T14:17:32.756Z"
+      }
+    ],
+    "auditLogs": [
+      {
+        "id": "ab1688bf-5fee-411a-9c25-3897437901b3",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "ITEM_DELETED",
+        "entityType": "Item",
+        "entityId": "332b8a31-04fe-4fe4-ac4c-fcb94320544c",
+        "reason": "SURG-MSK-3PLY",
+        "createdAt": "2026-12-10T14:22:34.819Z"
+      },
+      {
+        "id": "5fb7a964-689a-4418-92e6-8231a93cd032",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "ITEM_UPDATED",
+        "entityType": "Item",
+        "entityId": "332b8a31-04fe-4fe4-ac4c-fcb94320544c",
+        "reason": "SURG-MSK-3PLY",
+        "createdAt": "2026-12-10T14:22:25.128Z"
+      },
+      {
+        "id": "8c9ce13f-8e58-4d95-98bf-46c83325189a",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "ITEM_CREATED",
+        "entityType": "Item",
+        "entityId": "332b8a31-04fe-4fe4-ac4c-fcb94320544c",
+        "createdAt": "2026-12-10T14:22:14.037Z"
+      },
+      {
+        "id": "84463e23-c31b-4e00-a3ac-963a80691795",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "SALES_INVOICE_POSTED",
+        "entityType": "SalesInvoice",
+        "entityId": "34cf6f5a-53c7-4abd-91ff-38c6c8db88c3",
+        "reason": "INV-26-0001",
+        "createdAt": "2026-12-10T14:18:17.138Z"
+      },
+      {
+        "id": "ff36a994-a985-4190-b1f0-d3813d947bcd",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "LANDED_COST_POSTED",
+        "entityType": "LandedCostAllocation",
+        "entityId": "00000000-0000-0000-0000-000000000071",
+        "reason": "Allocated ₹1,850.00 inbound freight & handling by VALUE",
+        "createdAt": "2026-12-10T14:17:32.755Z"
+      }
+    ],
+    "counters": {
+      "po": 2,
+      "grn": 1,
+      "jv": 3,
+      "inv": 1
+    },
+    "idempotencyEntries": []
+  }
+}

@@ -32,6 +32,11 @@ export class InventoryController {
     return this.erp.getStockValuation(req.auth.tenantId);
   }
 
+  @Get('batches')
+  listBatches(@Req() req: { auth: AuthContext }) {
+    return this.erp.listBatchLots(req.auth.tenantId);
+  }
+
   @Post('transfer')
   transferStock(@Req() req: { auth: AuthContext }, @Body() body: TransferStockRequest) {
     return this.erp.transferStock(req.auth, body);

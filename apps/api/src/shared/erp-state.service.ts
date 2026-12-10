@@ -6,18 +6,28 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type {
+  AccountingReportsDto,
   AllocateLandedCostRequest,
   AuditLogDto,
+  BatchLotDto,
   BranchDto,
   CreateGrnRequest,
   CreateIamUserRequest,
   CreateInvoiceRequest,
+  CreateManualJournalRequest,
   CreatePoFromQuoteRequest,
   CreateQuoteRequest,
   CreateSalesInvoiceRequest,
+  CreditNoteDto,
+  CreditNoteRequest,
   CustomerDto,
+  DocumentExtractionRequest,
+  DocumentExtractionResultDto,
   GoodsReceiptDto,
+  GstSummaryDto,
   IamUserDto,
   ItemDto,
   JournalEntryDto,
@@ -36,7 +46,11 @@ import type {
   SyncMutation,
   TransactionTimelineItemDto,
   TransferStockRequest,
+  UpdateCustomerRequest,
   UpdateIamUserRequest,
+  UpdateItemRequest,
+  UpdateSalesInvoiceRequest,
+  UpdateSupplierRequest,
   UserRole,
 } from '@dream-erp/api-contracts';
 import { allocateLandedCost } from '../modules/landed-cost/landed-cost.service';
@@ -57,6 +71,8 @@ interface TenantStore {
   landedCosts: LandedCostAllocationDto[];
   invoices: SupplierInvoiceDto[];
   salesInvoices: SalesInvoiceDto[];
+  creditNotes: CreditNoteDto[];
+  batchLots: BatchLotDto[];
   journals: JournalEntryDto[];
   auditLogs: AuditLogDto[];
   idempotencyCache: Map<string, unknown>;
@@ -66,12 +82,61 @@ interface TenantStore {
 @Injectable()
 export class ErpStateService {
   private readonly stores = new Map<string, TenantStore>();
+  private readonly snapshotPath: string | null;
+
+  constructor() {
+    const isTestRun =
+      process.env.NODE_ENV === 'test' ||
+      process.argv.some((a) => a.endsWith('.spec.js') || a.includes('--test'));
+    this.snapshotPath = isTestRun
+      ? null
+      : join(process.cwd(), 'data', 'erp-state.json');
+    this.hydrateFromDisk();
+  }
+
+  private hydrateFromDisk() {
+    if (!this.snapshotPath || !existsSync(this.snapshotPath)) return;
+    try {
+      const raw = JSON.parse(readFileSync(this.snapshotPath, 'utf8')) as Record<
+        string,
+        Omit<TenantStore, 'idempotencyCache'> & { idempotencyEntries?: Array<[string, unknown]> }
+      >;
+      for (const [tenantId, data] of Object.entries(raw)) {
+        const { idempotencyEntries, ...rest } = data;
+        this.stores.set(tenantId, {
+          ...rest,
+          idempotencyCache: new Map(idempotencyEntries ?? []),
+        });
+      }
+    } catch {
+      // Fall back to clean seed store if snapshot is corrupted
+    }
+  }
+
+  private persistToDisk() {
+    if (!this.snapshotPath) return;
+    try {
+      mkdirSync(dirname(this.snapshotPath), { recursive: true });
+      const serializable: Record<string, unknown> = {};
+      for (const [tenantId, store] of this.stores.entries()) {
+        const { idempotencyCache, ...rest } = store;
+        serializable[tenantId] = {
+          ...rest,
+          idempotencyEntries: Array.from(idempotencyCache.entries()),
+        };
+      }
+      writeFileSync(this.snapshotPath, JSON.stringify(serializable, null, 2), 'utf8');
+    } catch {
+      // Non-fatal in read-only environments
+    }
+  }
 
   private getStore(tenantId: string): TenantStore {
     let store = this.stores.get(tenantId);
     if (!store) {
       store = this.createSeedStore();
       this.stores.set(tenantId, store);
+      this.persistToDisk();
     }
     return store;
   }
@@ -93,6 +158,7 @@ export class ErpStateService {
       reason,
       createdAt: new Date().toISOString(),
     });
+    this.persistToDisk();
   }
 
   private postJournal(
@@ -144,6 +210,24 @@ export class ErpStateService {
     return created;
   }
 
+  updateSupplier(
+    auth: AuthContext,
+    supplierId: string,
+    input: UpdateSupplierRequest,
+  ): SupplierDto {
+    const store = this.getStore(auth.tenantId);
+    const sup = store.suppliers.find((s) => s.id === supplierId);
+    if (!sup) throw new NotFoundException('Supplier not found');
+    if (input.name !== undefined) sup.name = input.name;
+    if (input.gstin !== undefined) sup.gstin = input.gstin || undefined;
+    if (input.phone !== undefined) sup.phone = input.phone || undefined;
+    if (input.email !== undefined) sup.email = input.email || undefined;
+    if (input.paymentDays !== undefined) sup.paymentDays = input.paymentDays;
+    if (input.tallyName !== undefined) sup.tallyName = input.tallyName || undefined;
+    this.recordAudit(store, auth.userId, 'SUPPLIER_UPDATED', 'Supplier', sup.id, sup.name);
+    return sup;
+  }
+
   listItems(tenantId: string): ItemDto[] {
     return this.getStore(tenantId).items;
   }
@@ -154,6 +238,23 @@ export class ErpStateService {
     store.items.push(created);
     this.recordAudit(store, auth.userId, 'ITEM_CREATED', 'Item', created.id);
     return created;
+  }
+
+  updateItem(auth: AuthContext, itemId: string, input: UpdateItemRequest): ItemDto {
+    const store = this.getStore(auth.tenantId);
+    const item = store.items.find((i) => i.id === itemId);
+    if (!item) throw new NotFoundException('Item not found');
+    if (input.sku !== undefined) item.sku = input.sku;
+    if (input.name !== undefined) item.name = input.name;
+    if (input.hsnCode !== undefined) item.hsnCode = input.hsnCode || undefined;
+    if (input.baseUnit !== undefined) item.baseUnit = input.baseUnit;
+    if (input.gstRateBps !== undefined) item.gstRateBps = input.gstRateBps;
+    if (input.sellingPricePaise !== undefined) item.sellingPricePaise = input.sellingPricePaise;
+    if (input.mrpPaise !== undefined) item.mrpPaise = input.mrpPaise;
+    if (input.trackBatch !== undefined) item.trackBatch = input.trackBatch;
+    if (input.tallyName !== undefined) item.tallyName = input.tallyName || undefined;
+    this.recordAudit(store, auth.userId, 'ITEM_UPDATED', 'Item', item.id, item.sku);
+    return item;
   }
 
   deleteItem(auth: AuthContext, itemId: string): { deleted: boolean; id: string } {
@@ -877,6 +978,256 @@ export class ErpStateService {
     };
   }
 
+  exportTallyPrimeXml(tenantId: string): string {
+    const store = this.getStore(tenantId);
+    const escapeXml = (v: string) =>
+      v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const voucherBlocks = store.journals
+      .map((j) => {
+        const entries = j.lines
+          .map((l) => {
+            const isDr = BigInt(l.debitPaise) > 0n;
+            const amt = (Number(isDr ? l.debitPaise : l.creditPaise) / 100).toFixed(2);
+            return `      <ALLLEDGERENTRIES.LIST>
+        <LEDGERNAME>${escapeXml(l.accountName)}</LEDGERNAME>
+        <ISDEEMEDPOSITIVE>${isDr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>
+        <AMOUNT>${isDr ? `-${amt}` : amt}</AMOUNT>
+      </ALLLEDGERENTRIES.LIST>`;
+          })
+          .join('\n');
+        return `    <TALLYMESSAGE xmlns:UDF="TallyUDF">
+      <VOUCHER VCHTYPE="${j.sourceType === 'PAYMENT' ? 'Payment' : 'Journal'}" ACTION="Create">
+        <DATE>${j.postingDate.replace(/-/g, '')}</DATE>
+        <VOUCHERNUMBER>${escapeXml(j.entryNumber)}</VOUCHERNUMBER>
+        <NARRATION>${escapeXml(j.narration)}</NARRATION>
+${entries}
+      </VOUCHER>
+    </TALLYMESSAGE>`;
+      })
+      .join('\n');
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<ENVELOPE>
+  <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>Vouchers</REPORTNAME>
+        <STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(store.tenantName)}</SVCURRENTCOMPANY></STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>
+${voucherBlocks}
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>`;
+  }
+
+  createManualJournal(auth: AuthContext, input: CreateManualJournalRequest): JournalEntryDto {
+    const store = this.getStore(auth.tenantId);
+    if (!input.narration.trim()) throw new BadRequestException('Narration is required');
+    if (input.lines.length < 2) {
+      throw new BadRequestException('At least two ledger lines are required');
+    }
+    const parsed: JournalLineInput[] = input.lines.map((l) => ({
+      accountCode: l.accountCode.trim() || '5900',
+      accountName: l.accountName.trim(),
+      debitPaise: BigInt(l.debitPaise || '0'),
+      creditPaise: BigInt(l.creditPaise || '0'),
+    }));
+    const entry = this.postJournal(
+      store,
+      'MANUAL_JV',
+      randomUUID(),
+      input.narration.trim(),
+      parsed,
+    );
+    if (input.postingDate) entry.postingDate = input.postingDate;
+    this.recordAudit(store, auth.userId, 'MANUAL_JOURNAL_POSTED', 'JournalEntry', entry.id, entry.entryNumber);
+    return entry;
+  }
+
+  getAccountingReports(tenantId: string): AccountingReportsDto {
+    const store = this.getStore(tenantId);
+    let salesRevenue = 0n;
+    let cogsPurchases = 0n;
+    let operatingExpenses = 0n;
+    let cashBank = 0n;
+
+    for (const j of store.journals) {
+      for (const l of j.lines) {
+        const dr = BigInt(l.debitPaise);
+        const cr = BigInt(l.creditPaise);
+        if (l.accountCode.startsWith('4')) salesRevenue += cr - dr;
+        else if (l.accountCode.startsWith('5')) {
+          if (l.accountCode === '5000' || l.accountCode === '5100') cogsPurchases += dr - cr;
+          else operatingExpenses += dr - cr;
+        } else if (l.accountCode === '1110') {
+          cashBank += dr - cr;
+        }
+      }
+    }
+
+    const ar = store.customers.reduce((s, c) => s + BigInt(c.outstandingPaise), 0n);
+    const ap = store.invoices.reduce(
+      (s, i) => s + (BigInt(i.totalPaise) - BigInt(i.paidPaise)),
+      0n,
+    );
+    const invVal = this.getStockValuation(tenantId).reduce(
+      (s, v) => s + BigInt(v.totalValuePaise),
+      0n,
+    );
+    const gst = this.getGstSummary(tenantId);
+    const netGst = BigInt(gst.netGstPayablePaise);
+    const netProfit = salesRevenue - cogsPurchases - operatingExpenses;
+    const totalAssets = cashBank + ar + invVal;
+    const retainedEarnings = totalAssets - ap - netGst;
+
+    const nowMs = Date.now();
+    const aging: AccountingReportsDto['aging'] = [];
+    for (const c of store.customers) {
+      const out = BigInt(c.outstandingPaise);
+      if (out <= 0n) continue;
+      let cur = 0n;
+      let d31 = 0n;
+      let d60 = 0n;
+      for (const inv of store.salesInvoices.filter(
+        (s) => s.customerId === c.id && s.status !== 'CANCELLED',
+      )) {
+        const bal = BigInt(inv.totalPaise) - BigInt(inv.paidPaise);
+        if (bal <= 0n) continue;
+        const ageDays = Math.floor((nowMs - new Date(inv.invoiceDate).getTime()) / 86400000);
+        if (ageDays <= 30) cur += bal;
+        else if (ageDays <= 60) d31 += bal;
+        else d60 += bal;
+      }
+      if (cur + d31 + d60 === 0n) cur = out;
+      aging.push({
+        partyId: c.id,
+        partyName: c.name,
+        kind: 'CUSTOMER',
+        currentPaise: cur.toString(),
+        days31To60Paise: d31.toString(),
+        days60PlusPaise: d60.toString(),
+        totalOutstandingPaise: out.toString(),
+      });
+    }
+    for (const sup of store.suppliers) {
+      let cur = 0n;
+      let d31 = 0n;
+      let d60 = 0n;
+      for (const inv of store.invoices.filter((i) => i.supplierId === sup.id)) {
+        const bal = BigInt(inv.totalPaise) - BigInt(inv.paidPaise);
+        if (bal <= 0n) continue;
+        const ageDays = Math.floor((nowMs - new Date(inv.invoiceDate).getTime()) / 86400000);
+        if (ageDays <= 30) cur += bal;
+        else if (ageDays <= 60) d31 += bal;
+        else d60 += bal;
+      }
+      const tot = cur + d31 + d60;
+      if (tot > 0n) {
+        aging.push({
+          partyId: sup.id,
+          partyName: sup.name,
+          kind: 'SUPPLIER',
+          currentPaise: cur.toString(),
+          days31To60Paise: d31.toString(),
+          days60PlusPaise: d60.toString(),
+          totalOutstandingPaise: tot.toString(),
+        });
+      }
+    }
+
+    return {
+      profitAndLoss: {
+        salesRevenuePaise: salesRevenue.toString(),
+        cogsAndPurchasesPaise: cogsPurchases.toString(),
+        operatingExpensesPaise: operatingExpenses.toString(),
+        netProfitPaise: netProfit.toString(),
+      },
+      balanceSheet: {
+        cashAndBankPaise: cashBank.toString(),
+        accountsReceivablePaise: ar.toString(),
+        inventoryValuationPaise: invVal.toString(),
+        totalAssetsPaise: totalAssets.toString(),
+        accountsPayablePaise: ap.toString(),
+        netGstLiabilityPaise: netGst.toString(),
+        retainedEarningsPaise: retainedEarnings.toString(),
+      },
+      aging,
+    };
+  }
+
+  listBatchLots(tenantId: string): BatchLotDto[] {
+    const store = this.getStore(tenantId);
+    const now = Date.now();
+    return store.batchLots
+      .filter((b) => b.qtyRemaining > 0)
+      .map((b) => ({
+        ...b,
+        daysToExpiry: Math.ceil((new Date(b.expiryDate).getTime() - now) / 86400000),
+      }))
+      .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  }
+
+  extractDocument(auth: AuthContext, input: DocumentExtractionRequest): DocumentExtractionResultDto {
+    const store = this.getStore(auth.tenantId);
+    const linesText = input.rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const extracted: DocumentExtractionResultDto['lines'] = [];
+    let detectedDocNum: string | undefined;
+    let detectedParty: string | undefined;
+
+    for (const row of linesText) {
+      const docMatch = row.match(/(?:INV|QT|QUOTE|BILL)[-\/A-Z0-9]{3,}/i);
+      if (!detectedDocNum && docMatch) detectedDocNum = docMatch[0].toUpperCase();
+
+      if (!detectedParty) {
+        const sup = store.suppliers.find((s) =>
+          row.toLowerCase().includes(s.name.split(' ')[0].toLowerCase()),
+        );
+        if (sup) detectedParty = sup.name;
+      }
+
+      // Match tabular/comma/pipe/space lines containing qty & rate
+      const parts = row.split(/[|,;\t]+/).map((p) => p.trim());
+      if (parts.length >= 3) {
+        const desc = parts[0];
+        const qtyNum = Number(parts.find((p) => /^\d+(\.\d+)?$/.test(p)) ?? '0');
+        const rateMatches = parts.filter((p) => /^\d+(\.\d{1,2})?$/.test(p));
+        const rateNum = Number(rateMatches[rateMatches.length - 1] ?? '0');
+        if (qtyNum > 0 && rateNum > 0) {
+          const matched = store.items.find(
+            (i) =>
+              desc.toLowerCase().includes(i.sku.toLowerCase()) ||
+              desc.toLowerCase().includes(i.name.split(' ')[0].toLowerCase()),
+          );
+          extracted.push({
+            skuOrDescription: desc,
+            matchedItemId: matched?.id,
+            matchedItemName: matched?.name,
+            hsnCode: matched?.hsnCode ?? '90189099',
+            qty: qtyNum,
+            unitPricePaise: Math.round(rateNum * 100).toString(),
+            gstRateBps: matched?.gstRateBps ?? 1200,
+          });
+        }
+      }
+    }
+
+    return {
+      docType: input.docType,
+      detectedPartyName: detectedParty,
+      detectedDocumentNumber: detectedDocNum,
+      detectedDate: new Date().toISOString().slice(0, 10),
+      confidenceScore: extracted.length > 0 ? 0.91 : 0.45,
+      lines: extracted,
+    };
+  }
+
   // =========================================================================
   // SYNC ENGINE (OFFLINE OUTBOX)
   // =========================================================================
@@ -1027,6 +1378,23 @@ export class ErpStateService {
     return created;
   }
 
+  updateCustomer(
+    auth: AuthContext,
+    customerId: string,
+    input: UpdateCustomerRequest,
+  ): CustomerDto {
+    const store = this.getStore(auth.tenantId);
+    const cust = store.customers.find((c) => c.id === customerId);
+    if (!cust) throw new NotFoundException('Customer not found');
+    if (input.name !== undefined) cust.name = input.name;
+    if (input.gstin !== undefined) cust.gstin = input.gstin || undefined;
+    if (input.phone !== undefined) cust.phone = input.phone || undefined;
+    if (input.city !== undefined) cust.city = input.city || undefined;
+    if (input.creditLimitPaise !== undefined) cust.creditLimitPaise = input.creditLimitPaise;
+    this.recordAudit(store, auth.userId, 'CUSTOMER_UPDATED', 'Customer', cust.id, cust.name);
+    return cust;
+  }
+
   listSalesInvoices(tenantId: string): SalesInvoiceDto[] {
     return this.getStore(tenantId).salesInvoices;
   }
@@ -1112,11 +1480,18 @@ export class ErpStateService {
       customerId: customer.id,
       customerName: customer.name,
       customerGstin: customer.gstin,
+      placeOfSupply:
+        input.placeOfSupply?.trim() ||
+        (customer.gstin && customer.gstin.length >= 2
+          ? `${customer.gstin.slice(0, 2)} — ${customer.city ?? 'India'}`
+          : '27 — Maharashtra'),
+      vehicleNumber: input.vehicleNumber?.trim() || undefined,
       subtotalPaise: subtotal.toString(),
       gstPaise: totalGst.toString(),
       totalPaise: total.toString(),
       paidPaise: isImmediate ? total.toString() : '0',
       paymentStatus: isImmediate ? 'PAID' : 'UNPAID',
+      status: 'POSTED',
       lines: lines.map(({ avgCostPaise: _c, ...rest }) => rest),
       createdAt: new Date().toISOString(),
     };
@@ -1177,6 +1552,439 @@ export class ErpStateService {
 
     this.recordAudit(store, auth.userId, 'SALES_INVOICE_POSTED', 'SalesInvoice', invId, invoiceNumber);
     return invoice;
+  }
+
+  recordSalesPayment(
+    auth: AuthContext,
+    invoiceId: string,
+    input: RecordPaymentRequest,
+  ): SalesInvoiceDto {
+    const store = this.getStore(auth.tenantId);
+    const inv = store.salesInvoices.find((i) => i.id === invoiceId);
+    if (!inv) throw new NotFoundException('Sales invoice not found');
+    if (inv.status === 'CANCELLED') {
+      throw new BadRequestException('Cannot record payment on a cancelled invoice');
+    }
+
+    const amt = BigInt(input.amountPaise);
+    if (amt <= 0n) throw new BadRequestException('Payment amount must be positive');
+
+    const total = BigInt(inv.totalPaise);
+    const paid = BigInt(inv.paidPaise);
+    if (paid + amt > total) {
+      throw new BadRequestException('Payment exceeds invoice balance');
+    }
+
+    inv.paidPaise = (paid + amt).toString();
+    inv.paymentStatus = paid + amt === total ? 'PAID' : 'PARTIAL';
+
+    const customer = store.customers.find((c) => c.id === inv.customerId);
+    if (customer) {
+      const currOut = BigInt(customer.outstandingPaise);
+      customer.outstandingPaise = (currOut > amt ? currOut - amt : 0n).toString();
+    }
+
+    this.postJournal(
+      store,
+      'PAYMENT',
+      inv.id,
+      `Customer Receipt ${input.reference} against ${inv.invoiceNumber}`,
+      [
+        {
+          accountCode: '1110',
+          accountName: 'Bank / Cash Account',
+          debitPaise: amt,
+          creditPaise: 0n,
+        },
+        {
+          accountCode: '1200',
+          accountName: `Accounts Receivable — ${inv.customerName}`,
+          debitPaise: 0n,
+          creditPaise: amt,
+        },
+      ],
+    );
+
+    this.recordAudit(
+      store,
+      auth.userId,
+      'SALES_PAYMENT_RECEIVED',
+      'SalesInvoice',
+      inv.id,
+      `${input.reference} (${amt.toString()} p)`,
+    );
+    return inv;
+  }
+
+  cancelSalesInvoice(auth: AuthContext, invoiceId: string): SalesInvoiceDto {
+    const store = this.getStore(auth.tenantId);
+    const inv = store.salesInvoices.find((i) => i.id === invoiceId);
+    if (!inv) throw new NotFoundException('Sales invoice not found');
+    if (inv.status === 'CANCELLED') {
+      throw new BadRequestException(`Invoice ${inv.invoiceNumber} is already cancelled`);
+    }
+
+    inv.status = 'CANCELLED';
+
+    // 1. Restore stock via RETURN StockMovement (never delete history)
+    const valuation = this.getStockValuation(auth.tenantId);
+    for (const l of inv.lines) {
+      const stockRow = valuation.find((v) => v.itemId === l.itemId && v.branchId === inv.branchId);
+      const unitCost = stockRow?.avgUnitCostPaise ?? l.unitPricePaise;
+      const val = BigInt(unitCost) * BigInt(Math.round(l.qty));
+      store.stockMovements.unshift({
+        id: randomUUID(),
+        branchId: inv.branchId,
+        branchName: inv.branchName,
+        itemId: l.itemId,
+        itemSku: l.itemSku,
+        itemName: l.itemName,
+        movementType: 'RETURN',
+        qtyDelta: l.qty,
+        unitCostPaise: unitCost,
+        totalValuePaise: val.toString(),
+        sourceType: 'SALES_ORDER',
+        sourceId: inv.id,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    // 2. Reduce customer outstanding for unpaid balance
+    const unpaid = BigInt(inv.totalPaise) - BigInt(inv.paidPaise);
+    const customer = store.customers.find((c) => c.id === inv.customerId);
+    if (customer && unpaid > 0n) {
+      const currOut = BigInt(customer.outstandingPaise);
+      customer.outstandingPaise = (currOut > unpaid ? currOut - unpaid : 0n).toString();
+    }
+
+    // 3. Post balanced REVERSAL JournalEntry
+    const subtotal = BigInt(inv.subtotalPaise);
+    const gst = BigInt(inv.gstPaise);
+    const total = BigInt(inv.totalPaise);
+    this.postJournal(
+      store,
+      'REVERSAL',
+      inv.id,
+      `Reversal of Cancelled Tax Invoice ${inv.invoiceNumber}`,
+      [
+        {
+          accountCode: '4000',
+          accountName: 'Sales Revenue (Reversal)',
+          debitPaise: subtotal,
+          creditPaise: 0n,
+        },
+        ...(gst > 0n
+          ? [
+              {
+                accountCode: '2210',
+                accountName: 'Output GST Payable (Reversal)',
+                debitPaise: gst,
+                creditPaise: 0n,
+              },
+            ]
+          : []),
+        {
+          accountCode: '1200',
+          accountName: `Accounts Receivable — ${inv.customerName}`,
+          debitPaise: 0n,
+          creditPaise: total,
+        },
+      ],
+    );
+
+    this.recordAudit(
+      store,
+      auth.userId,
+      'SALES_INVOICE_CANCELLED',
+      'SalesInvoice',
+      inv.id,
+      `Cancelled & reversed ${inv.invoiceNumber}`,
+    );
+    return inv;
+  }
+
+  listCreditNotes(tenantId: string): CreditNoteDto[] {
+    return this.getStore(tenantId).creditNotes;
+  }
+
+  createCreditNote(
+    auth: AuthContext,
+    invoiceId: string,
+    input: CreditNoteRequest,
+  ): CreditNoteDto {
+    const store = this.getStore(auth.tenantId);
+    const inv = store.salesInvoices.find((i) => i.id === invoiceId);
+    if (!inv) throw new NotFoundException('Sales invoice not found');
+    if (inv.status === 'CANCELLED') {
+      throw new BadRequestException('Cannot issue a credit note for a cancelled invoice');
+    }
+    if (!input.lines.length) throw new BadRequestException('At least one return line is required');
+
+    let subtotal = 0n;
+    let totalGst = 0n;
+    const valuation = this.getStockValuation(auth.tenantId);
+
+    for (const ret of input.lines) {
+      if (ret.qty <= 0) continue;
+      const origLine = inv.lines.find((l) => l.itemId === ret.itemId);
+      if (!origLine) throw new BadRequestException(`Item ${ret.itemId} not on invoice`);
+      if (ret.qty > origLine.qty) {
+        throw new BadRequestException(`Return qty ${ret.qty} exceeds billed qty ${origLine.qty}`);
+      }
+      const lineTaxable =
+        (BigInt(origLine.taxablePaise) * BigInt(Math.round(ret.qty))) /
+        BigInt(Math.round(origLine.qty));
+      const lineGst =
+        (BigInt(origLine.gstPaise) * BigInt(Math.round(ret.qty))) /
+        BigInt(Math.round(origLine.qty));
+      subtotal += lineTaxable;
+      totalGst += lineGst;
+
+      const stockRow = valuation.find(
+        (v) => v.itemId === origLine.itemId && v.branchId === inv.branchId,
+      );
+      const unitCost = stockRow?.avgUnitCostPaise ?? origLine.unitPricePaise;
+      store.stockMovements.unshift({
+        id: randomUUID(),
+        branchId: inv.branchId,
+        branchName: inv.branchName,
+        itemId: origLine.itemId,
+        itemSku: origLine.itemSku,
+        itemName: origLine.itemName,
+        movementType: 'RETURN',
+        qtyDelta: ret.qty,
+        unitCostPaise: unitCost,
+        totalValuePaise: (BigInt(unitCost) * BigInt(Math.round(ret.qty))).toString(),
+        sourceType: 'SALES_ORDER',
+        sourceId: inv.id,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    const total = subtotal + totalGst;
+    if (total <= 0n) throw new BadRequestException('Credit note total must be positive');
+
+    const customer = store.customers.find((c) => c.id === inv.customerId);
+    if (customer) {
+      const currOut = BigInt(customer.outstandingPaise);
+      customer.outstandingPaise = (currOut > total ? currOut - total : 0n).toString();
+    }
+
+    const cn: CreditNoteDto = {
+      id: randomUUID(),
+      creditNoteNumber: `CN-26-${String(store.creditNotes.length + 1).padStart(4, '0')}`,
+      salesInvoiceId: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      customerId: inv.customerId,
+      customerName: inv.customerName,
+      reason: input.reason || 'Sales Return / Credit Note',
+      subtotalPaise: subtotal.toString(),
+      gstPaise: totalGst.toString(),
+      totalPaise: total.toString(),
+      createdAt: new Date().toISOString(),
+    };
+    store.creditNotes.unshift(cn);
+
+    this.postJournal(
+      store,
+      'REVERSAL',
+      cn.id,
+      `Credit Note ${cn.creditNoteNumber} against ${inv.invoiceNumber} (${cn.reason})`,
+      [
+        {
+          accountCode: '4000',
+          accountName: 'Sales Returns / Credit Notes',
+          debitPaise: subtotal,
+          creditPaise: 0n,
+        },
+        ...(totalGst > 0n
+          ? [
+              {
+                accountCode: '2210',
+                accountName: 'Output GST Payable (Credit Note)',
+                debitPaise: totalGst,
+                creditPaise: 0n,
+              },
+            ]
+          : []),
+        {
+          accountCode: '1200',
+          accountName: `Accounts Receivable — ${inv.customerName}`,
+          debitPaise: 0n,
+          creditPaise: total,
+        },
+      ],
+    );
+
+    this.recordAudit(store, auth.userId, 'CREDIT_NOTE_ISSUED', 'CreditNote', cn.id, cn.creditNoteNumber);
+    return cn;
+  }
+
+  updateSalesInvoice(
+    auth: AuthContext,
+    invoiceId: string,
+    input: UpdateSalesInvoiceRequest,
+  ): SalesInvoiceDto {
+    const store = this.getStore(auth.tenantId);
+    const inv = store.salesInvoices.find((i) => i.id === invoiceId);
+    if (!inv) throw new NotFoundException('Sales invoice not found');
+    if (inv.status === 'CANCELLED') {
+      throw new BadRequestException('Cannot edit a cancelled invoice');
+    }
+    if (BigInt(inv.paidPaise) > 0n) {
+      throw new BadRequestException(
+        'Cannot edit an invoice that already has payments recorded; cancel and re-issue instead',
+      );
+    }
+    if (input.lines.length === 0) {
+      throw new BadRequestException('At least one line item is required');
+    }
+
+    const prevCustomer = store.customers.find((c) => c.id === inv.customerId);
+    const newCustomerId = input.customerId ?? inv.customerId;
+    const newCustomer = store.customers.find((c) => c.id === newCustomerId);
+    if (!newCustomer) throw new NotFoundException('Customer not found');
+
+    // 1. Return previous stock before checking & issuing updated quantities
+    const valBefore = this.getStockValuation(auth.tenantId);
+    for (const oldLine of inv.lines) {
+      const row = valBefore.find((v) => v.itemId === oldLine.itemId && v.branchId === inv.branchId);
+      const unitCost = row?.avgUnitCostPaise ?? oldLine.unitPricePaise;
+      const totalVal = BigInt(unitCost) * BigInt(Math.round(oldLine.qty));
+      store.stockMovements.unshift({
+        id: randomUUID(),
+        branchId: inv.branchId,
+        branchName: inv.branchName,
+        itemId: oldLine.itemId,
+        itemSku: oldLine.itemSku,
+        itemName: oldLine.itemName,
+        movementType: 'RETURN',
+        qtyDelta: oldLine.qty,
+        unitCostPaise: unitCost,
+        totalValuePaise: totalVal.toString(),
+        sourceType: 'SALES_ORDER',
+        sourceId: inv.id,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    // 2. Reverse old customer AR
+    if (prevCustomer) {
+      const oldTotal = BigInt(inv.totalPaise);
+      const curOut = BigInt(prevCustomer.outstandingPaise);
+      prevCustomer.outstandingPaise = (curOut > oldTotal ? curOut - oldTotal : 0n).toString();
+    }
+
+    // 3. Recompute updated lines & check stock
+    const valuation = this.getStockValuation(auth.tenantId);
+    let subtotal = 0n;
+    let totalGst = 0n;
+    const newLines = input.lines.map((l) => {
+      const item = store.items.find((i) => i.id === l.itemId);
+      if (!item) throw new NotFoundException(`Item ${l.itemId} not found`);
+      if (l.qty <= 0) throw new BadRequestException('Quantity must be positive');
+
+      const stockRow = valuation.find((v) => v.itemId === item.id && v.branchId === inv.branchId);
+      const onHand = stockRow?.qtyOnHand ?? 0;
+      if (onHand < l.qty) {
+        throw new BadRequestException(
+          `Insufficient stock for ${item.name}: on-hand ${onHand}, requested ${l.qty}`,
+        );
+      }
+
+      const unitPrice = BigInt(l.unitPricePaise);
+      const gross = unitPrice * BigInt(Math.round(l.qty));
+      const discBps = BigInt(l.discountBps ?? 0);
+      const discount = (gross * discBps) / 10000n;
+      const taxable = gross - discount;
+      const gst = (taxable * BigInt(item.gstRateBps)) / 10000n;
+      const lineTotal = taxable + gst;
+
+      subtotal += taxable;
+      totalGst += gst;
+
+      return {
+        id: randomUUID(),
+        itemId: item.id,
+        itemSku: item.sku,
+        itemName: item.name,
+        hsnCode: item.hsnCode,
+        qty: l.qty,
+        unitPricePaise: unitPrice.toString(),
+        discountBps: Number(discBps),
+        gstRateBps: item.gstRateBps,
+        taxablePaise: taxable.toString(),
+        gstPaise: gst.toString(),
+        lineTotalPaise: lineTotal.toString(),
+        avgCostPaise: stockRow?.avgUnitCostPaise ?? '0',
+      };
+    });
+
+    const newTotal = subtotal + totalGst;
+    newCustomer.outstandingPaise = (BigInt(newCustomer.outstandingPaise) + newTotal).toString();
+
+    for (const l of newLines) {
+      const costUnit = BigInt(l.avgCostPaise);
+      const costVal = -(costUnit * BigInt(Math.round(l.qty)));
+      store.stockMovements.unshift({
+        id: randomUUID(),
+        branchId: inv.branchId,
+        branchName: inv.branchName,
+        itemId: l.itemId,
+        itemSku: l.itemSku,
+        itemName: l.itemName,
+        movementType: 'ISSUE',
+        qtyDelta: -l.qty,
+        unitCostPaise: l.avgCostPaise,
+        totalValuePaise: costVal.toString(),
+        sourceType: 'SALES_ORDER',
+        sourceId: inv.id,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    inv.customerId = newCustomer.id;
+    inv.customerName = newCustomer.name;
+    inv.customerGstin = newCustomer.gstin;
+    if (input.invoiceDate) inv.invoiceDate = input.invoiceDate;
+    inv.subtotalPaise = subtotal.toString();
+    inv.gstPaise = totalGst.toString();
+    inv.totalPaise = newTotal.toString();
+    inv.lines = newLines.map(({ avgCostPaise: _c, ...rest }) => rest);
+
+    this.recordAudit(
+      store,
+      auth.userId,
+      'SALES_INVOICE_UPDATED',
+      'SalesInvoice',
+      inv.id,
+      `Updated ${inv.invoiceNumber} -> ${newCustomer.name} (${newTotal.toString()} p)`,
+    );
+    return inv;
+  }
+
+  getGstSummary(tenantId: string): GstSummaryDto {
+    const store = this.getStore(tenantId);
+    const activeSales = store.salesInvoices.filter((s) => s.status !== 'CANCELLED');
+    const outTaxable = activeSales.reduce((s, i) => s + BigInt(i.subtotalPaise), 0n);
+    const outGst = activeSales.reduce((s, i) => s + BigInt(i.gstPaise), 0n);
+    const outTotal = activeSales.reduce((s, i) => s + BigInt(i.totalPaise), 0n);
+
+    const inTaxable = store.invoices.reduce((s, i) => s + BigInt(i.subtotalPaise), 0n);
+    const inItc = store.invoices.reduce((s, i) => s + BigInt(i.gstPaise), 0n);
+    const inTotal = store.invoices.reduce((s, i) => s + BigInt(i.totalPaise), 0n);
+
+    return {
+      outwardTaxablePaise: outTaxable.toString(),
+      outwardGstPaise: outGst.toString(),
+      outwardTotalPaise: outTotal.toString(),
+      outwardCount: activeSales.length,
+      inwardTaxablePaise: inTaxable.toString(),
+      inwardItcPaise: inItc.toString(),
+      inwardTotalPaise: inTotal.toString(),
+      inwardCount: store.invoices.length,
+      netGstPayablePaise: (outGst - inItc).toString(),
+    };
   }
 
   transferStock(auth: AuthContext, input: TransferStockRequest) {
@@ -1351,6 +2159,8 @@ export class ErpStateService {
       hsnCode: '40151900',
       baseUnit: 'BOX',
       gstRateBps: 1200,
+      sellingPricePaise: '32000',
+      mrpPaise: '39000',
       trackBatch: true,
       weightGrams: 620,
       volumeCm3: 1800,
@@ -1363,6 +2173,8 @@ export class ErpStateService {
       hsnCode: '90183930',
       baseUnit: 'PACK',
       gstRateBps: 1200,
+      sellingPricePaise: '62000',
+      mrpPaise: '75000',
       trackBatch: true,
       weightGrams: 410,
       volumeCm3: 1250,
@@ -1375,6 +2187,8 @@ export class ErpStateService {
       hsnCode: '30059040',
       baseUnit: 'PACK',
       gstRateBps: 500,
+      sellingPricePaise: '18500',
+      mrpPaise: '22500',
       trackBatch: true,
       weightGrams: 350,
       volumeCm3: 2200,
@@ -1809,6 +2623,35 @@ export class ErpStateService {
         },
       ],
       salesInvoices: [],
+      creditNotes: [],
+      batchLots: [
+        {
+          id: randomUUID(),
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          itemId: item1.id,
+          itemSku: item1.sku,
+          itemName: item1.name,
+          batchNumber: 'B-NIT-2611',
+          expiryDate: '2027-02-15',
+          qtyRemaining: 100,
+          unitCostPaise: '25434',
+          daysToExpiry: 67,
+        },
+        {
+          id: randomUUID(),
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          itemId: item2.id,
+          itemSku: item2.sku,
+          itemName: item2.name,
+          batchNumber: 'B-IVC-2609',
+          expiryDate: '2029-09-30',
+          qtyRemaining: 50,
+          unitCostPaise: '49830',
+          daysToExpiry: 1025,
+        },
+      ],
       journals: [],
       auditLogs: [
         {

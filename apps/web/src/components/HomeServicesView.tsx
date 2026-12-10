@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  ArrowUpRight,
   BookOpen,
   Boxes,
   Calculator,
@@ -13,9 +14,17 @@ import {
   Lock,
   PackageCheck,
   Receipt,
+  TrendingUp,
+  Wallet,
 } from 'lucide-react';
-import type { OwnerDashboardDto } from '@dream-erp/api-contracts';
+import type {
+  BatchLotDto,
+  OwnerDashboardDto,
+  PurchaseOrderDto,
+  SalesInvoiceDto,
+} from '@dream-erp/api-contracts';
 import { formatInr } from '../api/erpClient';
+import { StatusStamp } from './StatusStamp';
 
 export interface ServiceTile {
   id: string;
@@ -23,30 +32,37 @@ export interface ServiceTile {
   sub: string;
   shortcut?: string;
   icon: typeof Receipt;
+  iconBg: string;
+  iconColor: string;
   tab: string;
 }
 
 const SERVICE_TILES: ServiceTile[] = [
-  { id: 'sales', label: 'GST Billing', sub: 'Fast invoice & POS', shortcut: 'Alt+N', icon: Receipt, tab: 'sales:new-bill' },
-  { id: 'stock', label: 'Inventory & Stock', sub: 'In / Out & Transfers', shortcut: 'Alt+5', icon: Boxes, tab: 'stock:overview' },
-  { id: 'products', label: 'Products (Add/Del)', sub: 'SKUs, HSN & GST', icon: Database, tab: 'stock:products' },
-  { id: 'grn', label: 'Receive Goods', sub: 'GRN & batch log', shortcut: 'Alt+4', icon: PackageCheck, tab: 'grn' },
-  { id: 'po', label: 'Purchase Orders', sub: 'Approve & order', shortcut: 'Alt+3', icon: ClipboardList, tab: 'purchase-orders' },
-  { id: 'quotes', label: 'Supplier Quotes', sub: 'Compare rates', shortcut: 'Alt+2', icon: FileSpreadsheet, tab: 'quotes' },
-  { id: 'landed', label: 'Landed Cost', sub: 'Freight & duty', shortcut: 'Alt+6', icon: Calculator, tab: 'landed-cost' },
-  { id: 'match', label: '3-Way Bill Match', sub: 'PO ↔ GRN ↔ Bill', shortcut: 'Alt+7', icon: FileCheck2, tab: 'invoices' },
-  { id: 'layout', label: 'Bill Print Layout', sub: 'Presets & design', icon: LayoutTemplate, tab: 'sales:print-layout' },
-  { id: 'cockpit', label: 'Owner Cockpit', sub: 'Margins & approvals', shortcut: 'Alt+1', icon: LayoutDashboard, tab: 'cockpit' },
-  { id: 'journals', label: 'General Ledger', sub: 'Double-entry JVs', icon: BookOpen, tab: 'journals' },
-  { id: 'tally', label: 'TallyPrime Bridge', sub: 'JSON 7.0 export', icon: ArrowLeftRight, tab: 'tally' },
-  { id: 'iam', label: 'IAM & Operators', sub: 'Roles & limits', shortcut: 'Alt+8', icon: Lock, tab: 'iam' },
-  { id: 'audit', label: 'Audit Trail', sub: 'Immutable log', icon: History, tab: 'audit' },
+  { id: 'sales', label: 'GST Billing', sub: 'Fast invoice & POS', shortcut: 'Alt+N', icon: Receipt, iconBg: '#e0e7ff', iconColor: '#3730a3', tab: 'sales:new-bill' },
+  { id: 'stock', label: 'Inventory & Stock', sub: 'In / Out & Transfers', shortcut: 'Alt+5', icon: Boxes, iconBg: '#d1fae5', iconColor: '#047857', tab: 'stock:overview' },
+  { id: 'products', label: 'Products & Pricing', sub: 'SKUs, HSN & GST', icon: Database, iconBg: '#ccfbf1', iconColor: '#0f766e', tab: 'stock:products' },
+  { id: 'grn', label: 'Receive Goods', sub: 'GRN & batch log', shortcut: 'Alt+4', icon: PackageCheck, iconBg: '#dcfce7', iconColor: '#15803d', tab: 'grn' },
+  { id: 'po', label: 'Purchase Orders', sub: 'Approve & order', shortcut: 'Alt+3', icon: ClipboardList, iconBg: '#fef3c7', iconColor: '#b45309', tab: 'purchase-orders' },
+  { id: 'quotes', label: 'Supplier Quotes', sub: 'Compare rates', shortcut: 'Alt+2', icon: FileSpreadsheet, iconBg: '#ffedd5', iconColor: '#c2410c', tab: 'quotes' },
+  { id: 'landed', label: 'Landed Cost', sub: 'Freight & duty', shortcut: 'Alt+6', icon: Calculator, iconBg: '#fae8ff', iconColor: '#86198f', tab: 'landed-cost' },
+  { id: 'match', label: 'Purchase Bills & GST', sub: 'PO ↔ GRN ↔ Bill', shortcut: 'Alt+7', icon: FileCheck2, iconBg: '#ede9fe', iconColor: '#6d28d9', tab: 'invoices' },
+  { id: 'layout', label: 'Bill Print Layout', sub: 'Presets & design', icon: LayoutTemplate, iconBg: '#e0f2fe', iconColor: '#0369a1', tab: 'sales:print-layout' },
+  { id: 'cockpit', label: 'Owner Cockpit', sub: 'Margins & approvals', shortcut: 'Alt+1', icon: LayoutDashboard, iconBg: '#dbeafe', iconColor: '#1d4ed8', tab: 'cockpit' },
+  { id: 'journals', label: 'Daybook & Ledger', sub: 'Vouchers & Trial Bal.', icon: BookOpen, iconBg: '#f3e8ff', iconColor: '#7e22ce', tab: 'journals' },
+  { id: 'tally', label: 'Tally Export', sub: 'TallyPrime vouchers', icon: ArrowLeftRight, iconBg: '#ecfeff', iconColor: '#0e7490', tab: 'tally' },
+  { id: 'iam', label: 'Staff & Access', sub: 'Roles & limits', shortcut: 'Alt+8', icon: Lock, iconBg: '#f1f5f9', iconColor: '#334155', tab: 'iam' },
+  { id: 'audit', label: 'Activity Log', sub: 'Change history', icon: History, iconBg: '#f4f4f5', iconColor: '#52525b', tab: 'audit' },
 ];
 
 interface HomeServicesViewProps {
   allowedTabs: string[];
   dashboard: OwnerDashboardDto | null;
   pendingPoCount: number;
+  purchaseOrders: PurchaseOrderDto[];
+  salesInvoices: SalesInvoiceDto[];
+  batches: BatchLotDto[];
+  onApprovePo: (poId: string) => Promise<void>;
+  onCollectPayment: (invoiceId: string, amountPaise: string, reference: string) => Promise<void>;
   onNavigate: (tab: string) => void;
 }
 
@@ -54,15 +70,217 @@ export function HomeServicesView({
   allowedTabs,
   dashboard,
   pendingPoCount,
+  purchaseOrders,
+  salesInvoices,
+  batches,
+  onApprovePo,
+  onCollectPayment,
   onNavigate,
 }: HomeServicesViewProps) {
   const visibleTiles = SERVICE_TILES.filter((t) => allowedTabs.includes(t.tab.split(':')[0]));
+  const pendingPos = purchaseOrders.filter((p) => p.status === 'PENDING_APPROVAL' || p.status === 'DRAFT');
+  const unpaidSales = salesInvoices.filter((s) => s.status !== 'CANCELLED' && s.paymentStatus !== 'PAID');
+  const expiringBatches = batches.filter((b) => b.daysToExpiry <= 90);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      {/* Icon Wall: Quick Services */}
-      <section aria-label="Quick Services">
-        <div className="icon-wall">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Reference Bento Overview Card */}
+      <section className="bento-overview-card" aria-label="Overview">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 600, color: 'var(--ink-1)' }}>
+            Overview
+          </h2>
+          <span style={{ fontSize: '0.76rem', color: 'var(--ink-3)' }}>Live FY 2026–27</span>
+        </div>
+
+        <div className="bento-overview-grid">
+          <div className="bento-metric">
+            <span className="bento-icon-circle">
+              <Wallet size={18} strokeWidth={1.75} />
+            </span>
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--ink-2)', marginBottom: '0.25rem' }}>
+                Stock Valuation
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                <div className="bento-big-num">
+                  {dashboard ? formatInr(dashboard.totalStockValuationPaise) : '—'}
+                </div>
+                <svg width="78" height="36" viewBox="0 0 78 36" aria-hidden="true">
+                  <path
+                    d="M2 26 C 14 26, 20 32, 28 24 C 36 16, 40 6, 52 8 C 64 10, 68 22, 76 18"
+                    fill="none"
+                    stroke="#22c55e"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="trend-pill trend-up">
+                <ArrowUpRight size={12} />
+                +{dashboard ? formatInr(dashboard.totalLandedChargesCapitalizedPaise) : '₹0'} freight
+              </span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--ink-3)' }}>incl. landed cost</span>
+            </div>
+          </div>
+
+          <div className="bento-metric">
+            <span className="bento-icon-circle">
+              <ClipboardList size={18} strokeWidth={1.75} />
+            </span>
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--ink-2)', marginBottom: '0.25rem' }}>
+                Open Payables
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                <div className="bento-big-num">
+                  {dashboard ? formatInr(dashboard.openPayablesPaise) : '—'}
+                </div>
+                <svg width="78" height="36" viewBox="0 0 78 36" aria-hidden="true">
+                  <path
+                    d="M2 12 C 16 14, 24 22, 36 20 C 48 18, 56 28, 76 26"
+                    fill="none"
+                    stroke="#f97316"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="trend-pill trend-up">
+                {pendingPoCount} Pending POs
+              </span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--ink-3)' }}>
+                {dashboard?.matchedInvoicesCount ?? 0} matched bills
+              </span>
+            </div>
+          </div>
+
+          <div className="bento-metric">
+            <span className="bento-icon-circle">
+              <TrendingUp size={18} strokeWidth={1.75} />
+            </span>
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--ink-2)', marginBottom: '0.25rem' }}>
+                Gross Margin
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                <div className="bento-big-num">
+                  {dashboard ? `${(dashboard.estimatedGrossMarginBps / 100).toFixed(1)}%` : '—'}
+                </div>
+                <svg width="78" height="36" viewBox="0 0 78 36" aria-hidden="true">
+                  <path
+                    d="M2 28 C 18 28, 28 20, 42 18 C 56 16, 62 6, 76 4"
+                    fill="none"
+                    stroke="#10b981"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="trend-pill trend-up">Healthy</span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--ink-3)' }}>net of landed cost</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Today's Action Queue */}
+      {(pendingPos.length > 0 || unpaidSales.length > 0 || expiringBatches.length > 0) && (
+        <section className="bento-overview-card" aria-label="Today's Action Queue">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 600, color: 'var(--ink-1)' }}>
+              Today&apos;s Action Queue
+            </h2>
+            <span style={{ fontSize: '0.76rem', color: 'var(--ink-3)' }}>
+              Take action directly without switching screens
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.85rem' }}>
+            {pendingPos.slice(0, 3).map((po) => (
+              <div key={po.id} style={{ padding: '0.75rem 0.9rem', border: '1px solid var(--border-silver)', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>Pending PO Approval</div>
+                  <div className="mono" style={{ fontWeight: 700, fontSize: '0.82rem' }}>{po.poNumber} · {formatInr(po.totalPaise)}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-2)' }}>{po.supplierName}</div>
+                </div>
+                {allowedTabs.includes('cockpit') && (
+                  <button type="button" className="erp-btn erp-btn-primary erp-btn-sm" onClick={() => void onApprovePo(po.id)}>
+                    Approve
+                  </button>
+                )}
+              </div>
+            ))}
+            {unpaidSales.slice(0, 3).map((inv) => {
+              const bal = BigInt(inv.totalPaise) - BigInt(inv.paidPaise);
+              return (
+                <div key={inv.id} style={{ padding: '0.75rem 0.9rem', border: '1px solid var(--border-silver)', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
+                  <div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>Customer Payment Due</div>
+                    <div className="mono" style={{ fontWeight: 700, fontSize: '0.82rem' }}>{inv.invoiceNumber} · {formatInr(bal)}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--ink-2)' }}>{inv.customerName}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn-primary erp-btn-sm"
+                    onClick={() => void onCollectPayment(inv.id, bal.toString(), `RCPT-${Date.now().toString().slice(-5)}`)}
+                  >
+                    Collect
+                  </button>
+                </div>
+              );
+            })}
+            {expiringBatches.slice(0, 2).map((b) => (
+              <div key={b.id} style={{ padding: '0.75rem 0.9rem', border: '1px solid var(--border-silver)', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>Batch Expiring in {b.daysToExpiry}d</div>
+                  <div className="mono" style={{ fontWeight: 700, fontSize: '0.82rem' }}>{b.batchNumber} · {b.qtyRemaining} left</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-2)' }}>{b.itemName}</div>
+                </div>
+                <StatusStamp status="EXPIRING SOON" />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Quick Services Bento Card */}
+      <section className="bento-overview-card" aria-label="Quick Services">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 600, color: 'var(--ink-1)' }}>
+            Quick services
+          </h2>
+          <span style={{ fontSize: '0.76rem', color: 'var(--ink-3)' }}>
+            Use Arrow keys + Enter to navigate, or Ctrl+K to search
+          </span>
+        </div>
+        <div
+          className="icon-wall"
+          role="grid"
+          aria-label="Quick Services Grid"
+          onKeyDown={(e) => {
+            const buttons = Array.from(
+              e.currentTarget.querySelectorAll<HTMLButtonElement>('button.icon-tile'),
+            );
+            const idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+            if (idx === -1) return;
+            const cols = Math.max(1, Math.floor(e.currentTarget.clientWidth / 170));
+            let nextIdx = -1;
+            if (e.key === 'ArrowRight') nextIdx = Math.min(buttons.length - 1, idx + 1);
+            else if (e.key === 'ArrowLeft') nextIdx = Math.max(0, idx - 1);
+            else if (e.key === 'ArrowDown') nextIdx = Math.min(buttons.length - 1, idx + cols);
+            else if (e.key === 'ArrowUp') nextIdx = Math.max(0, idx - cols);
+            if (nextIdx !== -1 && nextIdx !== idx) {
+              e.preventDefault();
+              buttons[nextIdx]?.focus();
+            }
+          }}
+        >
           {visibleTiles.map((tile) => {
             const Icon = tile.icon;
             return (
@@ -70,100 +288,22 @@ export function HomeServicesView({
                 key={tile.id}
                 type="button"
                 className="icon-tile"
+                title={tile.shortcut ? `${tile.label} (${tile.shortcut})` : tile.label}
                 onClick={() => onNavigate(tile.tab)}
               >
-                <div className="icon-tile-top">
-                  <span className="icon-tile-box">
-                    <Icon size={18} strokeWidth={1.7} />
-                  </span>
-                  {tile.shortcut && <span className="quickrail-key">{tile.shortcut}</span>}
+                <span
+                  className="icon-tile-box"
+                  style={{ background: tile.iconBg, color: tile.iconColor, borderColor: 'transparent' }}
+                >
+                  <Icon size={16} strokeWidth={1.9} />
+                </span>
+                <div>
+                  <div className="icon-tile-label">{tile.label}</div>
+                  <div className="icon-tile-sub">{tile.sub}</div>
                 </div>
-                <div className="icon-tile-label">{tile.label}</div>
-                <div className="icon-tile-sub">{tile.sub}</div>
               </button>
             );
           })}
-        </div>
-      </section>
-
-      {/* 4 KPI Cards (Image 5) */}
-      <section aria-label="Business Snapshot" className="kpi-strip">
-        <div className="kpi-cell">
-          <div className="kpi-head">
-            <span>Stock Valuation</span>
-          </div>
-          <div className="kpi-value">
-            {dashboard ? formatInr(dashboard.totalStockValuationPaise) : '—'}
-          </div>
-          <div className="kpi-sub">
-            Incl. {dashboard ? formatInr(dashboard.totalLandedChargesCapitalizedPaise) : '₹0.00'} freight
-          </div>
-        </div>
-        <div className="kpi-cell">
-          <div className="kpi-head">
-            <span>Pending Approvals</span>
-          </div>
-          <div className="kpi-value">{pendingPoCount}</div>
-          <div className="kpi-sub">
-            Value: {dashboard ? formatInr(dashboard.pendingPoApprovalsPaise) : '₹0.00'}
-          </div>
-        </div>
-        <div className="kpi-cell">
-          <div className="kpi-head">
-            <span>Open Payables</span>
-          </div>
-          <div className="kpi-value">
-            {dashboard ? formatInr(dashboard.openPayablesPaise) : '—'}
-          </div>
-          <div className="kpi-sub">
-            Matched: {dashboard?.matchedInvoicesCount ?? 0} · Discrepancy: {dashboard?.discrepancyInvoicesCount ?? 0}
-          </div>
-        </div>
-        <div className="kpi-cell">
-          <div className="kpi-head">
-            <span>Gross Margin</span>
-          </div>
-          <div className="kpi-value">
-            {dashboard ? `${(dashboard.estimatedGrossMarginBps / 100).toFixed(2)}%` : '—'}
-          </div>
-          <div className="kpi-sub">Net of landed cost</div>
-        </div>
-      </section>
-
-      {/* Clean Trend & Activity Card */}
-      <section className="erp-panel" aria-labelledby="trend-heading">
-        <div className="erp-panel-header">
-          <h2 id="trend-heading" className="erp-panel-title">
-            Operational Activity & Cashflow Trajectory
-          </h2>
-          <button type="button" className="erp-btn erp-btn-sm" onClick={() => onNavigate('cockpit')}>
-            Open Full Cockpit
-          </button>
-        </div>
-        <div className="erp-panel-body">
-          <svg viewBox="0 0 800 130" style={{ width: '100%', height: '130px', display: 'block' }} aria-label="Operational trajectory chart">
-            <line x1="0" y1="110" x2="800" y2="110" stroke="#e2e8f0" strokeWidth="1" />
-            <line x1="0" y1="65" x2="800" y2="65" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
-            <line x1="0" y1="20" x2="800" y2="20" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
-            <polyline
-              fill="none"
-              stroke="#1e3a5f"
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points="20,95 150,55 280,75 430,30 580,58 760,22"
-            />
-            {[
-              [20, 95],
-              [150, 55],
-              [280, 75],
-              [430, 30],
-              [580, 58],
-              [760, 22],
-            ].map(([cx, cy], idx) => (
-              <circle key={idx} cx={cx} cy={cy} r="4" fill="#ffffff" stroke="#1e3a5f" strokeWidth="2" />
-            ))}
-          </svg>
         </div>
       </section>
     </div>

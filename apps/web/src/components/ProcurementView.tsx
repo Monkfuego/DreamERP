@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { Check, FilePlus2, PackageCheck, Search, X } from 'lucide-react';
+import { Check, FilePlus2, PackageCheck, Search, Sparkles, X } from 'lucide-react';
 import type {
   BranchDto,
+  CreateGrnRequest,
   CreateQuoteRequest,
+  DocumentExtractionRequest,
+  DocumentExtractionResultDto,
   ItemDto,
   PurchaseOrderDto,
   SupplierDto,
@@ -23,6 +26,8 @@ interface ProcurementViewProps {
   onApproveQuote: (quoteId: string) => Promise<void>;
   onCreatePoFromQuote: (quoteId: string, branchId: string) => Promise<void>;
   onApprovePo: (poId: string) => Promise<void>;
+  onQuickReceivePo: (req: CreateGrnRequest) => Promise<void>;
+  onExtractDocument: (req: DocumentExtractionRequest) => Promise<DocumentExtractionResultDto>;
   onGoToGrn: () => void;
 }
 
@@ -38,6 +43,8 @@ export function ProcurementView({
   onApproveQuote,
   onCreatePoFromQuote,
   onApprovePo,
+  onQuickReceivePo,
+  onExtractDocument,
   onGoToGrn,
 }: ProcurementViewProps) {
   const [showQuoteModal, setShowQuoteModal] = useState(false);
@@ -55,6 +62,9 @@ export function ProcurementView({
   const [poFilter, setPoFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'APPROVED' | 'RECEIVED'>('ALL');
   const [tableQuery, setTableQuery] = useState('');
   const [inspectedPo, setInspectedPo] = useState<PurchaseOrderDto | null>(null);
+  const [showExtractor, setShowExtractor] = useState(false);
+  const [rawQuoteText, setRawQuoteText] = useState('QT-2026-881 MedLine Surgicals\nSURG-GLV-NIT-M | 100 | 238.00\nSURG-IVC-20G | 50 | 470.00');
+  const [extractedResult, setExtractedResult] = useState<DocumentExtractionResultDto | null>(null);
 
   async function handleQuoteSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -99,19 +109,89 @@ export function ProcurementView({
             <h2 id="quotes-heading" className="erp-panel-title">
               Supplier Quotation Register & Landed-Cost Comparison
             </h2>
-            <button
-              type="button"
-              className="erp-btn erp-btn-primary erp-btn-sm"
-              onClick={() => {
-                if (!supplierId && suppliers[0]) setSupplierId(suppliers[0].id);
-                if (!itemId && items[0]) setItemId(items[0].id);
-                setShowQuoteModal(true);
-              }}
-            >
-              <FilePlus2 size={14} />
-              Capture Supplier Quote
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button
+                type="button"
+                className="erp-btn erp-btn-sm"
+                onClick={() => setShowExtractor((v) => !v)}
+              >
+                <Sparkles size={13} />
+                {showExtractor ? 'Hide Quote Reader' : 'Smart Quote Reader'}
+              </button>
+              <button
+                type="button"
+                className="erp-btn erp-btn-primary erp-btn-sm"
+                onClick={() => {
+                  if (!supplierId && suppliers[0]) setSupplierId(suppliers[0].id);
+                  if (!itemId && items[0]) setItemId(items[0].id);
+                  setShowQuoteModal(true);
+                }}
+              >
+                <FilePlus2 size={14} />
+                Capture Supplier Quote
+              </button>
+            </div>
           </div>
+          {showExtractor && (
+            <div className="erp-panel-body" style={{ borderBottom: '1px solid var(--border-silver)', background: 'var(--bg-app)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                Paste Supplier Quote Text / Email / CSV (Human-Review Before Saving)
+              </div>
+              <textarea
+                rows={3}
+                className="erp-input mono"
+                value={rawQuoteText}
+                onChange={(e) => setRawQuoteText(e.target.value)}
+              />
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn-primary erp-btn-sm"
+                  onClick={async () => {
+                    const res = await onExtractDocument({ docType: 'SUPPLIER_QUOTE', rawText: rawQuoteText });
+                    setExtractedResult(res);
+                  }}
+                >
+                  Extract Quote Lines
+                </button>
+                {extractedResult && extractedResult.lines.length > 0 && (
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn-sm"
+                    onClick={async () => {
+                      const matchedLines = extractedResult.lines
+                        .filter((l) => l.matchedItemId)
+                        .map((l) => ({
+                          itemId: l.matchedItemId!,
+                          qty: l.qty,
+                          unitPricePaise: l.unitPricePaise,
+                        }));
+                      if (matchedLines.length === 0 || !suppliers[0]) return;
+                      await onCreateQuote({
+                        supplierId: suppliers[0].id,
+                        quoteNumber: extractedResult.detectedDocumentNumber ?? `QT-EXT-${Date.now().toString().slice(-4)}`,
+                        leadTimeDays: 4,
+                        freightTerms: 'Extracted (Human Verified)',
+                        estimatedFreightPaise: '0',
+                        lines: matchedLines,
+                      });
+                      setShowExtractor(false);
+                      setExtractedResult(null);
+                    }}
+                  >
+                    Save Verified Quote ({extractedResult.lines.filter((l) => l.matchedItemId).length} matched lines)
+                  </button>
+                )}
+              </div>
+              {extractedResult && (
+                <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)' }}>
+                  Detected Doc: <strong className="mono">{extractedResult.detectedDocumentNumber ?? '—'}</strong> ·
+                  Confidence: <strong>{Math.round(extractedResult.confidenceScore * 100)}%</strong> ·
+                  Lines Found: <strong>{extractedResult.lines.length}</strong>
+                </div>
+              )}
+            </div>
+          )}
           <div className="table-toolbar">
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Search size={13} style={{ position: 'absolute', left: '0.5rem', color: 'var(--ink-3)' }} />
@@ -449,10 +529,29 @@ export function ProcurementView({
                         <button
                           type="button"
                           className="erp-btn erp-btn-sm"
-                          onClick={onGoToGrn}
+                          onClick={() => {
+                            const lines = po.lines
+                              .map((l) => ({
+                                itemId: l.itemId,
+                                acceptedQty: Math.max(0, l.orderedQty - l.receivedQty),
+                                batchNumber: `B-${po.poNumber.slice(-4)}`,
+                              }))
+                              .filter((l) => l.acceptedQty > 0);
+                            if (lines.length > 0) {
+                              void onQuickReceivePo({
+                                poId: po.id,
+                                branchId: po.branchId,
+                                idempotencyKey: `grn-${po.id}-${Date.now()}`,
+                                lines,
+                              });
+                            } else {
+                              onGoToGrn();
+                            }
+                          }}
+                          title="Receive remaining balance directly into branch stock"
                         >
                           <PackageCheck size={13} />
-                          Receive
+                          Receive All
                         </button>
                       )}
                     </div>
