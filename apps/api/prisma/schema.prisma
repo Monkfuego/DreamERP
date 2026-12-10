@@ -1,0 +1,424 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// 1. IDENTITY & TENANCY
+// ============================================================================
+
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  gstin     String?
+  stateCode String?
+  planTier  String   @default("core")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branches          Branch[]
+  users             User[]
+  suppliers         Supplier[]
+  items             Item[]
+  quotes            SupplierQuote[]
+  purchaseOrders    PurchaseOrder[]
+  goodsReceipts     GoodsReceipt[]
+  stockMovements    StockMovement[]
+  landedCosts       LandedCostAllocation[]
+  supplierInvoices  SupplierInvoice[]
+  journalEntries    JournalEntry[]
+  outboxEvents      OutboxEvent[]
+  auditLogs         AuditLog[]
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  code      String
+  name      String
+  address   String?
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  purchaseOrders PurchaseOrder[]
+  goodsReceipts  GoodsReceipt[]
+  stockMovements StockMovement[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model User {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @db.Uuid
+  keycloakSub      String   @unique
+  email            String
+  fullName         String
+  role             String   // owner | procurement_manager | warehouse_manager | accounts_manager | salesperson | external_ca
+  branchId         String?  @db.Uuid
+  approvalLimitInr BigInt   @default(0) // in paise (1 INR = 100 paise)
+  isActive         Boolean  @default(true)
+  accessExpiresAt  DateTime? // used for time-bound External CA access
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+}
+
+// ============================================================================
+// 2. MASTERS (SUPPLIERS & ITEMS)
+// ============================================================================
+
+model Supplier {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  code        String
+  name        String
+  gstin       String?
+  phone       String?
+  email       String?
+  paymentDays Int      @default(30)
+  tallyName   String?  // canonical mapping for TallyPrime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant         Tenant            @relation(fields: [tenantId], references: [id])
+  quotes         SupplierQuote[]
+  purchaseOrders PurchaseOrder[]
+  invoices       SupplierInvoice[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model Item {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  sku          String
+  name         String
+  hsnCode      String?
+  baseUnit     String   @default("PCS")
+  gstRateBps   Int      @default(1800) // 18.00% = 1800 basis points
+  trackBatch   Boolean  @default(false)
+  weightGrams  Int?
+  volumeCm3    Int?
+  tallyName    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant     Tenant              @relation(fields: [tenantId], references: [id])
+  quoteLines SupplierQuoteLine[]
+  poLines    PurchaseOrderLine[]
+  grnLines   GoodsReceiptLine[]
+  movements  StockMovement[]
+
+  @@unique([tenantId, sku])
+  @@index([tenantId])
+}
+
+// ============================================================================
+// 3. PROCUREMENT & SOURCING (QUOTE -> APPROVAL -> PO)
+// ============================================================================
+
+model SupplierQuote {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  supplierId     String   @db.Uuid
+  quoteNumber    String
+  version        Int      @default(1)
+  status         String   @default("DRAFT") // DRAFT | SUBMITTED | APPROVED | REJECTED
+  validUntil     DateTime?
+  leadTimeDays   Int?
+  freightTerms   String?
+  documentUrl    String?
+  extractedByAi  Boolean  @default(false)
+  createdById    String   @db.Uuid
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant   Tenant              @relation(fields: [tenantId], references: [id])
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
+  lines    SupplierQuoteLine[]
+
+  @@unique([tenantId, quoteNumber, version])
+  @@index([tenantId, supplierId])
+}
+
+model SupplierQuoteLine {
+  id             String  @id @default(uuid()) @db.Uuid
+  tenantId       String  @db.Uuid
+  quoteId        String  @db.Uuid
+  itemId         String  @db.Uuid
+  qty            Decimal @db.Decimal(14, 4)
+  unitPricePaise BigInt
+  gstRateBps     Int     @default(1800)
+  notes          String?
+
+  quote SupplierQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  item  Item          @relation(fields: [itemId], references: [id])
+
+  @@index([tenantId, quoteId])
+}
+
+model PurchaseOrder {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  branchId       String    @db.Uuid
+  supplierId     String    @db.Uuid
+  poNumber       String
+  quoteId        String?   @db.Uuid
+  quoteVersion   Int?
+  status         String    @default("DRAFT") // DRAFT | PENDING_APPROVAL | APPROVED | PARTIAL_RECEIVED | RECEIVED | CANCELLED
+  totalPaise     BigInt    @default(0)
+  createdById    String    @db.Uuid
+  approvedById   String?   @db.Uuid
+  approvedAt     DateTime?
+  version        Int       @default(1)
+  idempotencyKey String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id])
+  branch        Branch              @relation(fields: [branchId], references: [id])
+  supplier      Supplier            @relation(fields: [supplierId], references: [id])
+  lines         PurchaseOrderLine[]
+  goodsReceipts GoodsReceipt[]
+  invoices      SupplierInvoice[]
+
+  @@unique([tenantId, poNumber])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status])
+}
+
+model PurchaseOrderLine {
+  id             String  @id @default(uuid()) @db.Uuid
+  tenantId       String  @db.Uuid
+  poId           String  @db.Uuid
+  itemId         String  @db.Uuid
+  orderedQty     Decimal @db.Decimal(14, 4)
+  receivedQty    Decimal @default(0) @db.Decimal(14, 4)
+  unitPricePaise BigInt
+  gstRateBps     Int     @default(1800)
+
+  po   PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  item Item          @relation(fields: [itemId], references: [id])
+
+  @@index([tenantId, poId])
+}
+
+// ============================================================================
+// 4. INVENTORY & WAREHOUSE (GRN + TRACEABLE STOCK LEDGER)
+// ============================================================================
+
+model GoodsReceipt {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  branchId       String    @db.Uuid
+  poId           String    @db.Uuid
+  grnNumber      String
+  status         String    @default("PROVISIONAL") // PROVISIONAL (offline) | POSTED | REVERSED
+  provisional    Boolean   @default(false)
+  receivedAt     DateTime  @default(now())
+  receivedById   String    @db.Uuid
+  version        Int       @default(1)
+  idempotencyKey String?
+  createdAt      DateTime  @default(now())
+
+  tenant     Tenant                 @relation(fields: [tenantId], references: [id])
+  branch     Branch                 @relation(fields: [branchId], references: [id])
+  po         PurchaseOrder          @relation(fields: [poId], references: [id])
+  lines      GoodsReceiptLine[]
+  landedCost LandedCostAllocation[]
+
+  @@unique([tenantId, grnNumber])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, poId])
+}
+
+model GoodsReceiptLine {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  grnId          String    @db.Uuid
+  itemId         String    @db.Uuid
+  acceptedQty    Decimal   @db.Decimal(14, 4)
+  rejectedQty    Decimal   @default(0) @db.Decimal(14, 4)
+  unitPricePaise BigInt
+  batchNumber    String?
+  expiryDate     DateTime?
+
+  grn  GoodsReceipt @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  item Item         @relation(fields: [itemId], references: [id])
+
+  @@index([tenantId, grnId])
+}
+
+// Append-only inventory ledger: every quantity & valuation change is a row here
+model StockMovement {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  branchId        String   @db.Uuid
+  itemId          String   @db.Uuid
+  batchNumber     String?
+  movementType    String   // RECEIPT | LANDED_COST_ADJUST | ISSUE | TRANSFER_OUT | TRANSFER_IN | RETURN
+  qtyDelta        Decimal  @db.Decimal(14, 4)
+  unitCostPaise   BigInt
+  totalValuePaise BigInt
+  sourceType      String   // GRN | LANDED_COST | SALES_ORDER | ADJUSTMENT
+  sourceId        String   @db.Uuid
+  createdById     String   @db.Uuid
+  createdAt       DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  branch Branch @relation(fields: [branchId], references: [id])
+  item   Item   @relation(fields: [itemId], references: [id])
+
+  @@index([tenantId, itemId, branchId])
+  @@index([tenantId, sourceType, sourceId])
+}
+
+// ============================================================================
+// 5. LANDED COST ENGINE
+// ============================================================================
+
+model LandedCostAllocation {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @db.Uuid
+  grnId            String   @db.Uuid
+  allocationMethod String   // VALUE | QUANTITY | WEIGHT | VOLUME | MANUAL
+  totalChargesPaise BigInt
+  status           String   @default("POSTED") // DRAFT | POSTED | REVERSED
+  createdById      String   @db.Uuid
+  createdAt        DateTime @default(now())
+
+  tenant  Tenant             @relation(fields: [tenantId], references: [id])
+  grn     GoodsReceipt       @relation(fields: [grnId], references: [id])
+  charges LandedCostCharge[]
+
+  @@index([tenantId, grnId])
+}
+
+model LandedCostCharge {
+  id              String  @id @default(uuid()) @db.Uuid
+  tenantId        String  @db.Uuid
+  allocationId    String  @db.Uuid
+  chargeType      String  // FREIGHT | INSURANCE | LOADING_HANDLING | DUTY | OTHER_NON_CREDITABLE
+  amountPaise     BigInt
+  isItcEligible   Boolean @default(false) // Recoverable ITC kept separate from stock cost
+  description     String?
+
+  allocation LandedCostAllocation @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, allocationId])
+}
+
+// ============================================================================
+// 6. ACCOUNTING BRIDGE & DOUBLE-ENTRY INVARIANTS
+// ============================================================================
+
+model SupplierInvoice {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  supplierId     String    @db.Uuid
+  poId           String?   @db.Uuid
+  invoiceNumber  String
+  invoiceDate    DateTime
+  dueDate        DateTime?
+  subtotalPaise  BigInt
+  gstPaise       BigInt
+  totalPaise     BigInt
+  matchStatus    String    @default("UNMATCHED") // UNMATCHED | MATCHED | DISCREPANCY
+  paymentStatus  String    @default("UNPAID") // UNPAID | PARTIAL | PAID
+  documentUrl    String?
+  tallyVoucherId String?
+  idempotencyKey String?
+  createdAt      DateTime  @default(now())
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id])
+  supplier Supplier       @relation(fields: [supplierId], references: [id])
+  po       PurchaseOrder? @relation(fields: [poId], references: [id])
+
+  @@unique([tenantId, supplierId, invoiceNumber])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, matchStatus, paymentStatus])
+}
+
+model JournalEntry {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @db.Uuid
+  entryNumber       String
+  postingDate       DateTime
+  sourceType        String   // GRN | LANDED_COST | SUPPLIER_INVOICE | PAYMENT | REVERSAL
+  sourceId          String   @db.Uuid
+  reversesJournalId String?  @db.Uuid
+  narration         String
+  createdById       String   @db.Uuid
+  createdAt         DateTime @default(now())
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id])
+  lines  JournalLine[]
+
+  @@unique([tenantId, entryNumber])
+  @@index([tenantId, sourceType, sourceId])
+}
+
+model JournalLine {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  journalId   String @db.Uuid
+  accountCode String
+  accountName String
+  debitPaise  BigInt @default(0)
+  creditPaise BigInt @default(0)
+
+  journal JournalEntry @relation(fields: [journalId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, journalId])
+}
+
+// ============================================================================
+// 7. OUTBOX & IMMUTABLE AUDIT LOG
+// ============================================================================
+
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  eventType   String
+  payload     Json
+  status      String    @default("PENDING") // PENDING | PROCESSING | DONE | FAILED
+  attempts    Int       @default(0)
+  lastError   String?
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([tenantId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  actorId    String   @db.Uuid
+  action     String
+  entityType String
+  entityId   String   @db.Uuid
+  before     Json?
+  after      Json?
+  reason     String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, createdAt])
+}

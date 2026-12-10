@@ -1,0 +1,43 @@
+{
+  "realm": "dreamerp",
+  "enabled": true,
+  "displayName": "DreamERP",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "roles": {
+    "realm": [
+      { "name": "owner", "description": "Business Owner / Director" },
+      { "name": "procurement_manager", "description": "Sourcing, RFQs, POs, Approvals" },
+      { "name": "warehouse_manager", "description": "Receipts, Stock, Transfers, Dispatch" },
+      { "name": "accounts_manager", "description": "Billing, Invoices, Reconciliation" },
+      { "name": "salesperson", "description": "Customer Orders and Quotations" },
+      { "name": "external_ca", "description": "Read-only CA / Adviser Review" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "dreamerp-web",
+      "name": "DreamERP Web & Desktop Client",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:5173/*",
+        "tauri://localhost/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "tauri://localhost"
+      ]
+    },
+    {
+      "clientId": "dreamerp-api",
+      "name": "DreamERP API Service",
+      "enabled": true,
+      "bearerOnly": true
+    }
+  ]
+}

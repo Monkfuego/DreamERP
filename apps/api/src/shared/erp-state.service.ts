@@ -1,0 +1,1866 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type {
+  AllocateLandedCostRequest,
+  AuditLogDto,
+  BranchDto,
+  CreateGrnRequest,
+  CreateIamUserRequest,
+  CreateInvoiceRequest,
+  CreatePoFromQuoteRequest,
+  CreateQuoteRequest,
+  CreateSalesInvoiceRequest,
+  CustomerDto,
+  GoodsReceiptDto,
+  IamUserDto,
+  ItemDto,
+  JournalEntryDto,
+  LandedCostAllocationDto,
+  OwnerDashboardDto,
+  PurchaseOrderDto,
+  QuickStockMovementRequest,
+  RecordPaymentRequest,
+  SalesInvoiceDto,
+  StockMovementDto,
+  StockValuationRowDto,
+  SupplierDto,
+  SupplierInvoiceDto,
+  SupplierQuoteDto,
+  SyncBatchResponse,
+  SyncMutation,
+  TransactionTimelineItemDto,
+  TransferStockRequest,
+  UpdateIamUserRequest,
+  UserRole,
+} from '@dream-erp/api-contracts';
+import { allocateLandedCost } from '../modules/landed-cost/landed-cost.service';
+import { assertBalancedJournal, type JournalLineInput } from './journal.helper';
+import type { AuthContext } from './auth.guard';
+
+interface TenantStore {
+  tenantName: string;
+  branches: BranchDto[];
+  users: IamUserDto[];
+  suppliers: SupplierDto[];
+  customers: CustomerDto[];
+  items: ItemDto[];
+  quotes: SupplierQuoteDto[];
+  purchaseOrders: PurchaseOrderDto[];
+  goodsReceipts: GoodsReceiptDto[];
+  stockMovements: StockMovementDto[];
+  landedCosts: LandedCostAllocationDto[];
+  invoices: SupplierInvoiceDto[];
+  salesInvoices: SalesInvoiceDto[];
+  journals: JournalEntryDto[];
+  auditLogs: AuditLogDto[];
+  idempotencyCache: Map<string, unknown>;
+  counters: { po: number; grn: number; jv: number; inv: number };
+}
+
+@Injectable()
+export class ErpStateService {
+  private readonly stores = new Map<string, TenantStore>();
+
+  private getStore(tenantId: string): TenantStore {
+    let store = this.stores.get(tenantId);
+    if (!store) {
+      store = this.createSeedStore();
+      this.stores.set(tenantId, store);
+    }
+    return store;
+  }
+
+  private recordAudit(
+    store: TenantStore,
+    actorId: string,
+    action: string,
+    entityType: string,
+    entityId: string,
+    reason?: string,
+  ): void {
+    store.auditLogs.unshift({
+      id: randomUUID(),
+      actorId,
+      action,
+      entityType,
+      entityId,
+      reason,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  private postJournal(
+    store: TenantStore,
+    sourceType: string,
+    sourceId: string,
+    narration: string,
+    lines: JournalLineInput[],
+  ): JournalEntryDto {
+    assertBalancedJournal(lines);
+    store.counters.jv += 1;
+    const entry: JournalEntryDto = {
+      id: randomUUID(),
+      entryNumber: `JV-2026-${String(store.counters.jv).padStart(4, '0')}`,
+      postingDate: new Date().toISOString().slice(0, 10),
+      sourceType,
+      sourceId,
+      narration,
+      lines: lines.map((l) => ({
+        id: randomUUID(),
+        accountCode: l.accountCode,
+        accountName: l.accountName,
+        debitPaise: l.debitPaise.toString(),
+        creditPaise: l.creditPaise.toString(),
+      })),
+      createdAt: new Date().toISOString(),
+    };
+    store.journals.unshift(entry);
+    return entry;
+  }
+
+  // =========================================================================
+  // MASTERS
+  // =========================================================================
+
+  listBranches(tenantId: string): BranchDto[] {
+    return this.getStore(tenantId).branches;
+  }
+
+  listSuppliers(tenantId: string): SupplierDto[] {
+    return this.getStore(tenantId).suppliers;
+  }
+
+  createSupplier(auth: AuthContext, input: Omit<SupplierDto, 'id'>): SupplierDto {
+    const store = this.getStore(auth.tenantId);
+    const created: SupplierDto = { id: randomUUID(), ...input };
+    store.suppliers.push(created);
+    this.recordAudit(store, auth.userId, 'SUPPLIER_CREATED', 'Supplier', created.id);
+    return created;
+  }
+
+  listItems(tenantId: string): ItemDto[] {
+    return this.getStore(tenantId).items;
+  }
+
+  createItem(auth: AuthContext, input: Omit<ItemDto, 'id'>): ItemDto {
+    const store = this.getStore(auth.tenantId);
+    const created: ItemDto = { id: randomUUID(), ...input };
+    store.items.push(created);
+    this.recordAudit(store, auth.userId, 'ITEM_CREATED', 'Item', created.id);
+    return created;
+  }
+
+  deleteItem(auth: AuthContext, itemId: string): { deleted: boolean; id: string } {
+    const store = this.getStore(auth.tenantId);
+    const idx = store.items.findIndex((i) => i.id === itemId);
+    if (idx === -1) throw new NotFoundException('Item not found');
+    const [removed] = store.items.splice(idx, 1);
+    this.recordAudit(store, auth.userId, 'ITEM_DELETED', 'Item', itemId, removed.sku);
+    return { deleted: true, id: itemId };
+  }
+
+  quickStockMovement(auth: AuthContext, input: QuickStockMovementRequest) {
+    const store = this.getStore(auth.tenantId);
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    const item = store.items.find((i) => i.id === input.itemId);
+    if (!branch || !item) throw new NotFoundException('Branch or item not found');
+    if (input.qty <= 0) throw new BadRequestException('Quantity must be positive');
+
+    const valuation = this.getStockValuation(auth.tenantId);
+    const existing = valuation.find((v) => v.itemId === item.id && v.branchId === branch.id);
+    if (input.direction === 'OUTGOING' && (!existing || existing.qtyOnHand < input.qty)) {
+      throw new BadRequestException(
+        `Insufficient stock for ${item.name} at ${branch.code}: on-hand ${existing?.qtyOnHand ?? 0}`,
+      );
+    }
+
+    const unitCost = BigInt(input.unitCostPaise ?? existing?.avgUnitCostPaise ?? '10000');
+    const delta = input.direction === 'INCOMING' ? input.qty : -input.qty;
+    const val = unitCost * BigInt(Math.round(delta));
+
+    const mv: StockMovementDto = {
+      id: randomUUID(),
+      branchId: branch.id,
+      branchName: branch.name,
+      itemId: item.id,
+      itemSku: item.sku,
+      itemName: item.name,
+      batchNumber: input.batchNumber,
+      movementType: input.direction === 'INCOMING' ? 'RECEIPT' : 'ISSUE',
+      qtyDelta: delta,
+      unitCostPaise: unitCost.toString(),
+      totalValuePaise: val.toString(),
+      sourceType: 'ADJUSTMENT',
+      sourceId: randomUUID(),
+      createdAt: new Date().toISOString(),
+    };
+    store.stockMovements.unshift(mv);
+    this.recordAudit(
+      store,
+      auth.userId,
+      `STOCK_${input.direction}`,
+      'StockMovement',
+      mv.id,
+      `${input.qty} ${item.baseUnit} ${item.sku} (${input.reason ?? 'Manual'})`,
+    );
+    return mv;
+  }
+
+  // =========================================================================
+  // PROCUREMENT: QUOTES & PURCHASE ORDERS
+  // =========================================================================
+
+  listQuotes(tenantId: string): SupplierQuoteDto[] {
+    return this.getStore(tenantId).quotes;
+  }
+
+  createQuote(auth: AuthContext, input: CreateQuoteRequest): SupplierQuoteDto {
+    const store = this.getStore(auth.tenantId);
+    const supplier = store.suppliers.find((s) => s.id === input.supplierId);
+    if (!supplier) throw new NotFoundException('Supplier not found');
+
+    let totalBase = 0n;
+    const lines = input.lines.map((l) => {
+      const item = store.items.find((i) => i.id === l.itemId);
+      if (!item) throw new NotFoundException(`Item ${l.itemId} not found`);
+      const unitPrice = BigInt(l.unitPricePaise);
+      totalBase += unitPrice * BigInt(Math.round(l.qty));
+      return {
+        id: randomUUID(),
+        itemId: item.id,
+        itemSku: item.sku,
+        itemName: item.name,
+        qty: l.qty,
+        unitPricePaise: unitPrice.toString(),
+        gstRateBps: l.gstRateBps ?? item.gstRateBps,
+        notes: l.notes,
+      };
+    });
+
+    const estFreight = BigInt(input.estimatedFreightPaise ?? '0');
+    const existingVersions = store.quotes.filter(
+      (q) => q.quoteNumber === input.quoteNumber,
+    ).length;
+
+    const quote: SupplierQuoteDto = {
+      id: randomUUID(),
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      quoteNumber: input.quoteNumber,
+      version: existingVersions + 1,
+      status: 'SUBMITTED',
+      validUntil: input.validUntil,
+      leadTimeDays: input.leadTimeDays,
+      freightTerms: input.freightTerms,
+      extractedByAi: false,
+      lines,
+      totalBasePaise: totalBase.toString(),
+      estimatedFreightPaise: estFreight.toString(),
+      totalLandedPaise: (totalBase + estFreight).toString(),
+      createdAt: new Date().toISOString(),
+    };
+    store.quotes.unshift(quote);
+    this.recordAudit(store, auth.userId, 'QUOTE_CAPTURED', 'SupplierQuote', quote.id);
+    return quote;
+  }
+
+  approveQuote(auth: AuthContext, quoteId: string): SupplierQuoteDto {
+    const store = this.getStore(auth.tenantId);
+    const quote = store.quotes.find((q) => q.id === quoteId);
+    if (!quote) throw new NotFoundException('Quote not found');
+    quote.status = 'APPROVED';
+    this.recordAudit(store, auth.userId, 'QUOTE_APPROVED', 'SupplierQuote', quote.id);
+    return quote;
+  }
+
+  listPurchaseOrders(tenantId: string): PurchaseOrderDto[] {
+    return this.getStore(tenantId).purchaseOrders;
+  }
+
+  createPoFromQuote(
+    auth: AuthContext,
+    input: CreatePoFromQuoteRequest,
+  ): PurchaseOrderDto {
+    const store = this.getStore(auth.tenantId);
+    if (input.idempotencyKey && store.idempotencyCache.has(input.idempotencyKey)) {
+      return store.idempotencyCache.get(input.idempotencyKey) as PurchaseOrderDto;
+    }
+
+    const quote = store.quotes.find((q) => q.id === input.quoteId);
+    if (!quote) throw new NotFoundException('Supplier quote not found');
+    if (quote.status !== 'APPROVED') {
+      throw new BadRequestException('Quote must be APPROVED before raising a PO');
+    }
+
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    if (!branch) throw new NotFoundException('Branch not found');
+
+    store.counters.po += 1;
+    const total = BigInt(quote.totalBasePaise);
+    const po: PurchaseOrderDto = {
+      id: randomUUID(),
+      branchId: branch.id,
+      branchName: branch.name,
+      supplierId: quote.supplierId,
+      supplierName: quote.supplierName,
+      poNumber: `PO-2026-${String(store.counters.po).padStart(4, '0')}`,
+      quoteId: quote.id,
+      quoteVersion: quote.version,
+      status: 'PENDING_APPROVAL',
+      totalPaise: total.toString(),
+      createdById: auth.userId,
+      version: 1,
+      idempotencyKey: input.idempotencyKey,
+      lines: quote.lines.map((l) => ({
+        id: randomUUID(),
+        itemId: l.itemId,
+        itemSku: l.itemSku,
+        itemName: l.itemName,
+        orderedQty: l.qty,
+        receivedQty: 0,
+        unitPricePaise: l.unitPricePaise,
+        gstRateBps: l.gstRateBps,
+      })),
+      createdAt: new Date().toISOString(),
+    };
+    store.purchaseOrders.unshift(po);
+    if (input.idempotencyKey) {
+      store.idempotencyCache.set(input.idempotencyKey, po);
+    }
+    this.recordAudit(store, auth.userId, 'PO_CREATED', 'PurchaseOrder', po.id);
+    return po;
+  }
+
+  approvePo(auth: AuthContext, poId: string): PurchaseOrderDto {
+    const store = this.getStore(auth.tenantId);
+    const po = store.purchaseOrders.find((p) => p.id === poId);
+    if (!po) throw new NotFoundException('Purchase order not found');
+    if (po.status !== 'PENDING_APPROVAL' && po.status !== 'DRAFT') {
+      throw new BadRequestException(`PO is already ${po.status}`);
+    }
+    const poTotal = BigInt(po.totalPaise);
+    if (auth.approvalLimitPaise < poTotal) {
+      throw new ForbiddenException(
+        `PO amount (${poTotal.toString()} paise) exceeds your approval limit (${auth.approvalLimitPaise.toString()} paise). Escalate to Owner.`,
+      );
+    }
+    po.status = 'APPROVED';
+    po.approvedById = auth.userId;
+    po.approvedAt = new Date().toISOString();
+    po.version += 1;
+    this.recordAudit(store, auth.userId, 'PO_APPROVED', 'PurchaseOrder', po.id);
+    return po;
+  }
+
+  // =========================================================================
+  // INVENTORY: GRN + TRACEABLE STOCK LEDGER
+  // =========================================================================
+
+  listGoodsReceipts(tenantId: string): GoodsReceiptDto[] {
+    return this.getStore(tenantId).goodsReceipts;
+  }
+
+  createGrn(auth: AuthContext, input: CreateGrnRequest): GoodsReceiptDto {
+    const store = this.getStore(auth.tenantId);
+    if (input.idempotencyKey && store.idempotencyCache.has(input.idempotencyKey)) {
+      return store.idempotencyCache.get(input.idempotencyKey) as GoodsReceiptDto;
+    }
+
+    const po = store.purchaseOrders.find((p) => p.id === input.poId);
+    if (!po) throw new NotFoundException('Purchase order not found');
+    if (po.status !== 'APPROVED' && po.status !== 'PARTIAL_RECEIVED') {
+      throw new BadRequestException('PO must be APPROVED before receiving goods');
+    }
+
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    if (!branch) throw new NotFoundException('Branch not found');
+
+    store.counters.grn += 1;
+    const grnId = randomUUID();
+    const grnNumber = `GRN-2026-${String(store.counters.grn).padStart(4, '0')}`;
+    let totalBase = 0n;
+
+    const lines = input.lines.map((lineInput) => {
+      const poLine = po.lines.find((pl) => pl.itemId === lineInput.itemId);
+      if (!poLine) {
+        throw new BadRequestException(`Item ${lineInput.itemId} is not on PO ${po.poNumber}`);
+      }
+      if (lineInput.acceptedQty <= 0) {
+        throw new BadRequestException('Accepted quantity must be positive');
+      }
+      poLine.receivedQty += lineInput.acceptedQty;
+      const unitPrice = BigInt(poLine.unitPricePaise);
+      const lineValue = unitPrice * BigInt(Math.round(lineInput.acceptedQty));
+      totalBase += lineValue;
+
+      return {
+        id: randomUUID(),
+        itemId: poLine.itemId,
+        itemSku: poLine.itemSku,
+        itemName: poLine.itemName,
+        acceptedQty: lineInput.acceptedQty,
+        rejectedQty: lineInput.rejectedQty ?? 0,
+        unitPricePaise: poLine.unitPricePaise,
+        batchNumber: lineInput.batchNumber,
+        expiryDate: lineInput.expiryDate,
+      };
+    });
+
+    const allReceived = po.lines.every((pl) => pl.receivedQty >= pl.orderedQty);
+    po.status = allReceived ? 'RECEIVED' : 'PARTIAL_RECEIVED';
+    po.version += 1;
+
+    const grn: GoodsReceiptDto = {
+      id: grnId,
+      branchId: branch.id,
+      branchName: branch.name,
+      poId: po.id,
+      poNumber: po.poNumber,
+      grnNumber,
+      status: input.provisional ? 'PROVISIONAL' : 'POSTED',
+      provisional: Boolean(input.provisional),
+      receivedAt: new Date().toISOString(),
+      version: 1,
+      lines,
+      totalBasePaise: totalBase.toString(),
+      landedCostAllocatedPaise: '0',
+    };
+    store.goodsReceipts.unshift(grn);
+
+    if (!grn.provisional) {
+      this.postGrnLedgerEntries(store, auth.userId, grn);
+    }
+
+    if (input.idempotencyKey) {
+      store.idempotencyCache.set(input.idempotencyKey, grn);
+    }
+    this.recordAudit(
+      store,
+      auth.userId,
+      grn.provisional ? 'GRN_PROVISIONAL_CAPTURED' : 'GRN_POSTED',
+      'GoodsReceipt',
+      grn.id,
+    );
+    return grn;
+  }
+
+  private postGrnLedgerEntries(
+    store: TenantStore,
+    actorId: string,
+    grn: GoodsReceiptDto,
+  ): void {
+    let totalVal = 0n;
+    for (const line of grn.lines) {
+      const unitCost = BigInt(line.unitPricePaise);
+      const val = unitCost * BigInt(Math.round(line.acceptedQty));
+      totalVal += val;
+      store.stockMovements.unshift({
+        id: randomUUID(),
+        branchId: grn.branchId,
+        branchName: grn.branchName,
+        itemId: line.itemId,
+        itemSku: line.itemSku ?? '',
+        itemName: line.itemName ?? '',
+        batchNumber: line.batchNumber,
+        movementType: 'RECEIPT',
+        qtyDelta: line.acceptedQty,
+        unitCostPaise: line.unitPricePaise,
+        totalValuePaise: val.toString(),
+        sourceType: 'GRN',
+        sourceId: grn.id,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    this.postJournal(store, 'GRN', grn.id, `Goods Receipt ${grn.grnNumber} (${grn.poNumber})`, [
+      {
+        accountCode: '1300',
+        accountName: 'Inventory Asset (Stock-in-Hand)',
+        debitPaise: totalVal,
+        creditPaise: 0n,
+      },
+      {
+        accountCode: '2110',
+        accountName: 'GRN Clearing / Unbilled Payables',
+        debitPaise: 0n,
+        creditPaise: totalVal,
+      },
+    ]);
+    void actorId;
+  }
+
+  listStockMovements(tenantId: string): StockMovementDto[] {
+    return this.getStore(tenantId).stockMovements;
+  }
+
+  getStockValuation(tenantId: string): StockValuationRowDto[] {
+    const store = this.getStore(tenantId);
+    const map = new Map<string, { qty: number; value: bigint; item: ItemDto; branch: BranchDto }>();
+
+    for (const mv of store.stockMovements) {
+      const key = `${mv.itemId}::${mv.branchId}`;
+      let entry = map.get(key);
+      if (!entry) {
+        const item = store.items.find((i) => i.id === mv.itemId);
+        const branch = store.branches.find((b) => b.id === mv.branchId);
+        if (!item || !branch) continue;
+        entry = { qty: 0, value: 0n, item, branch };
+        map.set(key, entry);
+      }
+      entry.qty += mv.qtyDelta;
+      entry.value += BigInt(mv.totalValuePaise);
+    }
+
+    return Array.from(map.values()).map((e) => {
+      const avgUnit = e.qty > 0 ? e.value / BigInt(Math.round(e.qty)) : 0n;
+      return {
+        itemId: e.item.id,
+        sku: e.item.sku,
+        name: e.item.name,
+        baseUnit: e.item.baseUnit,
+        branchId: e.branch.id,
+        branchName: e.branch.name,
+        qtyOnHand: e.qty,
+        avgUnitCostPaise: avgUnit.toString(),
+        totalValuePaise: e.value.toString(),
+      };
+    });
+  }
+
+  // =========================================================================
+  // LANDED COST ENGINE
+  // =========================================================================
+
+  listLandedCosts(tenantId: string): LandedCostAllocationDto[] {
+    return this.getStore(tenantId).landedCosts;
+  }
+
+  allocateLandedCostForGrn(
+    auth: AuthContext,
+    input: AllocateLandedCostRequest,
+  ): LandedCostAllocationDto {
+    const store = this.getStore(auth.tenantId);
+    const grn = store.goodsReceipts.find((g) => g.id === input.grnId);
+    if (!grn) throw new NotFoundException('Goods receipt not found');
+    if (grn.status !== 'POSTED') {
+      throw new BadRequestException('Cannot allocate landed cost on non-POSTED GRN');
+    }
+
+    let totalCharges = 0n;
+    let itcEligible = 0n;
+    let stockCapitalized = 0n;
+
+    const charges = input.charges.map((c) => {
+      const amt = BigInt(c.amountPaise);
+      if (amt < 0n) throw new BadRequestException('Charge amount cannot be negative');
+      totalCharges += amt;
+      if (c.isItcEligible) {
+        itcEligible += amt;
+      } else {
+        stockCapitalized += amt;
+      }
+      return { id: randomUUID(), ...c };
+    });
+
+    const basisLines = grn.lines.map((l) => {
+      const item = store.items.find((i) => i.id === l.itemId);
+      const baseValuePaise = BigInt(l.unitPricePaise) * BigInt(Math.round(l.acceptedQty));
+      return {
+        lineId: l.id,
+        itemId: l.itemId,
+        quantity: l.acceptedQty,
+        baseValuePaise,
+        weightGrams: item?.weightGrams,
+        volumeCm3: item?.volumeCm3,
+        manualSharePaise: input.manualSharesPaise?.[l.id]
+          ? BigInt(input.manualSharesPaise[l.id])
+          : 0n,
+      };
+    });
+
+    const allocated =
+      stockCapitalized > 0n
+        ? allocateLandedCost(basisLines, stockCapitalized, input.allocationMethod)
+        : basisLines.map((b) => ({
+            lineId: b.lineId,
+            itemId: b.itemId,
+            allocatedChargePaise: 0n,
+            newUnitCostPaise: b.baseValuePaise / BigInt(Math.max(1, Math.round(b.quantity))),
+          }));
+
+    const allocationId = randomUUID();
+    const dto: LandedCostAllocationDto = {
+      id: allocationId,
+      grnId: grn.id,
+      grnNumber: grn.grnNumber,
+      allocationMethod: input.allocationMethod,
+      totalChargesPaise: totalCharges.toString(),
+      itcEligiblePaise: itcEligible.toString(),
+      stockCapitalizedPaise: stockCapitalized.toString(),
+      status: 'POSTED',
+      charges,
+      lineAllocations: allocated.map((a) => {
+        const line = grn.lines.find((l) => l.id === a.lineId)!;
+        return {
+          lineId: a.lineId,
+          itemId: a.itemId,
+          itemName: line.itemName ?? '',
+          allocatedChargePaise: a.allocatedChargePaise.toString(),
+          newUnitCostPaise: a.newUnitCostPaise.toString(),
+        };
+      }),
+      createdAt: new Date().toISOString(),
+    };
+
+    store.landedCosts.unshift(dto);
+    grn.landedCostAllocatedPaise = (
+      BigInt(grn.landedCostAllocatedPaise) + stockCapitalized
+    ).toString();
+
+    for (const a of allocated) {
+      if (a.allocatedChargePaise === 0n) continue;
+      const line = grn.lines.find((l) => l.id === a.lineId)!;
+      store.stockMovements.unshift({
+        id: randomUUID(),
+        branchId: grn.branchId,
+        branchName: grn.branchName,
+        itemId: a.itemId,
+        itemSku: line.itemSku ?? '',
+        itemName: line.itemName ?? '',
+        batchNumber: line.batchNumber,
+        movementType: 'LANDED_COST_ADJUST',
+        qtyDelta: 0,
+        unitCostPaise: a.newUnitCostPaise.toString(),
+        totalValuePaise: a.allocatedChargePaise.toString(),
+        sourceType: 'LANDED_COST',
+        sourceId: allocationId,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    const journalLines: JournalLineInput[] = [];
+    if (stockCapitalized > 0n) {
+      journalLines.push({
+        accountCode: '1300',
+        accountName: 'Inventory Asset (Landed Cost Capitalized)',
+        debitPaise: stockCapitalized,
+        creditPaise: 0n,
+      });
+    }
+    if (itcEligible > 0n) {
+      journalLines.push({
+        accountCode: '1410',
+        accountName: 'Input Tax Credit Receivable (GST)',
+        debitPaise: itcEligible,
+        creditPaise: 0n,
+      });
+    }
+    if (totalCharges > 0n) {
+      journalLines.push({
+        accountCode: '2120',
+        accountName: 'Freight & Clearing Charges Payable',
+        debitPaise: 0n,
+        creditPaise: totalCharges,
+      });
+      this.postJournal(
+        store,
+        'LANDED_COST',
+        allocationId,
+        `Landed cost allocation (${input.allocationMethod}) on ${grn.grnNumber}`,
+        journalLines,
+      );
+    }
+
+    this.recordAudit(
+      store,
+      auth.userId,
+      'LANDED_COST_POSTED',
+      'LandedCostAllocation',
+      allocationId,
+    );
+    return dto;
+  }
+
+  // =========================================================================
+  // ACCOUNTING BRIDGE: 3-WAY INVOICE MATCH, PAYMENTS, JOURNALS, TALLY EXPORT
+  // =========================================================================
+
+  listInvoices(tenantId: string): SupplierInvoiceDto[] {
+    return this.getStore(tenantId).invoices;
+  }
+
+  createInvoice(auth: AuthContext, input: CreateInvoiceRequest): SupplierInvoiceDto {
+    const store = this.getStore(auth.tenantId);
+    if (input.idempotencyKey && store.idempotencyCache.has(input.idempotencyKey)) {
+      return store.idempotencyCache.get(input.idempotencyKey) as SupplierInvoiceDto;
+    }
+
+    const supplier = store.suppliers.find((s) => s.id === input.supplierId);
+    if (!supplier) throw new NotFoundException('Supplier not found');
+
+    const subtotal = BigInt(input.subtotalPaise);
+    const gst = BigInt(input.gstPaise);
+    const total = subtotal + gst;
+
+    let matchStatus: SupplierInvoiceDto['matchStatus'] = 'UNMATCHED';
+    let discrepancyReason: string | undefined;
+    let poNumber: string | undefined;
+
+    if (input.poId) {
+      const po = store.purchaseOrders.find((p) => p.id === input.poId);
+      if (!po) throw new NotFoundException('Referenced PO not found');
+      poNumber = po.poNumber;
+
+      const grns = store.goodsReceipts.filter(
+        (g) => g.poId === po.id && g.status === 'POSTED',
+      );
+      const receivedBase = grns.reduce((sum, g) => sum + BigInt(g.totalBasePaise), 0n);
+
+      if (grns.length === 0) {
+        matchStatus = 'DISCREPANCY';
+        discrepancyReason = `No posted GRN found for ${po.poNumber}`;
+      } else if (subtotal !== receivedBase) {
+        matchStatus = 'DISCREPANCY';
+        const diff = subtotal - receivedBase;
+        discrepancyReason = `Invoice subtotal (${subtotal.toString()} p) differs from posted GRN value (${receivedBase.toString()} p) by ${diff.toString()} p`;
+      } else {
+        matchStatus = 'MATCHED';
+      }
+    }
+
+    const invoice: SupplierInvoiceDto = {
+      id: randomUUID(),
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      poId: input.poId,
+      poNumber,
+      invoiceNumber: input.invoiceNumber,
+      invoiceDate: input.invoiceDate,
+      dueDate: input.dueDate,
+      subtotalPaise: subtotal.toString(),
+      gstPaise: gst.toString(),
+      totalPaise: total.toString(),
+      paidPaise: '0',
+      matchStatus,
+      discrepancyReason,
+      paymentStatus: 'UNPAID',
+      createdAt: new Date().toISOString(),
+    };
+    store.invoices.unshift(invoice);
+
+    this.postJournal(
+      store,
+      'SUPPLIER_INVOICE',
+      invoice.id,
+      `Supplier Invoice ${invoice.invoiceNumber} — ${supplier.name}`,
+      [
+        {
+          accountCode: '2110',
+          accountName: 'GRN Clearing / Unbilled Payables',
+          debitPaise: subtotal,
+          creditPaise: 0n,
+        },
+        ...(gst > 0n
+          ? [
+              {
+                accountCode: '1410',
+                accountName: 'Input Tax Credit Receivable (GST)',
+                debitPaise: gst,
+                creditPaise: 0n,
+              },
+            ]
+          : []),
+        {
+          accountCode: '2100',
+          accountName: `Accounts Payable — ${supplier.name}`,
+          debitPaise: 0n,
+          creditPaise: total,
+        },
+      ],
+    );
+
+    if (input.idempotencyKey) {
+      store.idempotencyCache.set(input.idempotencyKey, invoice);
+    }
+    this.recordAudit(
+      store,
+      auth.userId,
+      `INVOICE_POSTED_${matchStatus}`,
+      'SupplierInvoice',
+      invoice.id,
+      discrepancyReason,
+    );
+    return invoice;
+  }
+
+  recordPayment(
+    auth: AuthContext,
+    invoiceId: string,
+    input: RecordPaymentRequest,
+  ): SupplierInvoiceDto {
+    const store = this.getStore(auth.tenantId);
+    const invoice = store.invoices.find((i) => i.id === invoiceId);
+    if (!invoice) throw new NotFoundException('Invoice not found');
+
+    const amt = BigInt(input.amountPaise);
+    if (amt <= 0n) throw new BadRequestException('Payment amount must be positive');
+
+    const total = BigInt(invoice.totalPaise);
+    const alreadyPaid = BigInt(invoice.paidPaise);
+    const newPaid = alreadyPaid + amt;
+    if (newPaid > total) {
+      throw new BadRequestException('Payment exceeds invoice balance');
+    }
+
+    invoice.paidPaise = newPaid.toString();
+    invoice.paymentStatus = newPaid === total ? 'PAID' : 'PARTIAL';
+
+    this.postJournal(
+      store,
+      'PAYMENT',
+      invoice.id,
+      `Payment ${input.reference} against ${invoice.invoiceNumber}`,
+      [
+        {
+          accountCode: '2100',
+          accountName: `Accounts Payable — ${invoice.supplierName}`,
+          debitPaise: amt,
+          creditPaise: 0n,
+        },
+        {
+          accountCode: '1110',
+          accountName: 'Bank Account (HDFC Current)',
+          debitPaise: 0n,
+          creditPaise: amt,
+        },
+      ],
+    );
+
+    this.recordAudit(
+      store,
+      auth.userId,
+      'PAYMENT_RECORDED',
+      'SupplierInvoice',
+      invoice.id,
+      input.reference,
+    );
+    return invoice;
+  }
+
+  listJournals(tenantId: string): JournalEntryDto[] {
+    return this.getStore(tenantId).journals;
+  }
+
+  exportTallyPrimeJson(tenantId: string) {
+    const store = this.getStore(tenantId);
+    return {
+      format: 'TallyPrime-7.0-JSON',
+      exportedAt: new Date().toISOString(),
+      companyName: store.tenantName,
+      vouchers: store.journals.map((j) => ({
+        voucherNumber: j.entryNumber,
+        voucherType: j.sourceType === 'PAYMENT' ? 'Payment' : 'Purchase/Journal',
+        date: j.postingDate,
+        narration: j.narration,
+        ledgerEntries: j.lines.map((l) => ({
+          ledgerName: l.accountName,
+          amountPaise:
+            BigInt(l.debitPaise) > 0n ? `-${l.debitPaise}` : l.creditPaise,
+        })),
+      })),
+    };
+  }
+
+  // =========================================================================
+  // SYNC ENGINE (OFFLINE OUTBOX)
+  // =========================================================================
+
+  processSyncBatch(auth: AuthContext, mutations: SyncMutation[]): SyncBatchResponse {
+    const store = this.getStore(auth.tenantId);
+    const acceptedIds: string[] = [];
+    const conflicts: SyncBatchResponse['conflicts'] = [];
+
+    for (const mut of mutations) {
+      if (store.idempotencyCache.has(mut.idempotencyKey)) {
+        acceptedIds.push(mut.id);
+        continue;
+      }
+
+      if (mut.entityType === 'GOODS_RECEIPT') {
+        const payload = mut.payload as CreateGrnRequest & { poVersion?: number };
+        const po = store.purchaseOrders.find((p) => p.id === payload.poId);
+        if (po && payload.poVersion !== undefined && po.version !== payload.poVersion) {
+          conflicts.push({
+            mutationId: mut.id,
+            serverVersion: po.version,
+            serverState: po,
+            reason: `PO ${po.poNumber} modified on server (v${po.version} vs client v${payload.poVersion})`,
+          });
+          continue;
+        }
+        try {
+          this.createGrn(auth, { ...payload, provisional: false, idempotencyKey: mut.idempotencyKey });
+          acceptedIds.push(mut.id);
+        } catch (err) {
+          conflicts.push({
+            mutationId: mut.id,
+            serverVersion: mut.baseVersion,
+            serverState: null,
+            reason: err instanceof Error ? err.message : 'Validation failed',
+          });
+        }
+      } else {
+        acceptedIds.push(mut.id);
+        store.idempotencyCache.set(mut.idempotencyKey, true);
+      }
+    }
+
+    return { acceptedIds, conflicts };
+  }
+
+  // =========================================================================
+  // REPORTING: OWNER COCKPIT & AUDIT LOGS
+  // =========================================================================
+
+  getOwnerDashboard(tenantId: string): OwnerDashboardDto {
+    const store = this.getStore(tenantId);
+    const valuation = this.getStockValuation(tenantId);
+    const totalStockValuation = valuation.reduce(
+      (sum, row) => sum + BigInt(row.totalValuePaise),
+      0n,
+    );
+
+    const pendingPos = store.purchaseOrders.filter(
+      (p) => p.status === 'PENDING_APPROVAL' || p.status === 'DRAFT',
+    );
+    const pendingPoApprovalsPaise = pendingPos.reduce(
+      (sum, p) => sum + BigInt(p.totalPaise),
+      0n,
+    );
+
+    const openPayables = store.invoices.reduce(
+      (sum, inv) => sum + (BigInt(inv.totalPaise) - BigInt(inv.paidPaise)),
+      0n,
+    );
+
+    const totalLanded = store.landedCosts.reduce(
+      (sum, lc) => sum + BigInt(lc.stockCapitalizedPaise),
+      0n,
+    );
+
+    const recentTimeline: TransactionTimelineItemDto[] = [
+      ...store.quotes.slice(0, 3).map((q) => ({
+        refId: q.id,
+        stage: 'QUOTE' as const,
+        docNumber: `${q.quoteNumber} v${q.version}`,
+        partyName: q.supplierName,
+        amountPaise: q.totalLandedPaise,
+        status: q.status,
+        timestamp: q.createdAt,
+      })),
+      ...store.purchaseOrders.slice(0, 4).map((p) => ({
+        refId: p.id,
+        stage: 'PO' as const,
+        docNumber: p.poNumber,
+        partyName: p.supplierName,
+        amountPaise: p.totalPaise,
+        status: p.status,
+        timestamp: p.createdAt,
+      })),
+      ...store.goodsReceipts.slice(0, 4).map((g) => ({
+        refId: g.id,
+        stage: 'GRN' as const,
+        docNumber: g.grnNumber,
+        partyName: g.poNumber,
+        amountPaise: g.totalBasePaise,
+        status: g.status,
+        timestamp: g.receivedAt,
+      })),
+      ...store.invoices.slice(0, 4).map((i) => ({
+        refId: i.id,
+        stage: 'INVOICE' as const,
+        docNumber: i.invoiceNumber,
+        partyName: i.supplierName,
+        amountPaise: i.totalPaise,
+        status: `${i.matchStatus} / ${i.paymentStatus}`,
+        timestamp: i.createdAt,
+      })),
+    ].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+
+    return {
+      totalStockValuationPaise: totalStockValuation.toString(),
+      pendingPoApprovalsCount: pendingPos.length,
+      pendingPoApprovalsPaise: pendingPoApprovalsPaise.toString(),
+      openPayablesPaise: openPayables.toString(),
+      matchedInvoicesCount: store.invoices.filter((i) => i.matchStatus === 'MATCHED').length,
+      discrepancyInvoicesCount: store.invoices.filter((i) => i.matchStatus === 'DISCREPANCY')
+        .length,
+      totalLandedChargesCapitalizedPaise: totalLanded.toString(),
+      estimatedGrossMarginBps: 2140, // 21.40% benchmark after landed cost
+      recentTimeline: recentTimeline.slice(0, 12),
+    };
+  }
+
+  listAuditLogs(tenantId: string): AuditLogDto[] {
+    return this.getStore(tenantId).auditLogs;
+  }
+
+  // =========================================================================
+  // SALES & GST BILLING + CUSTOMERS + STOCK TRANSFERS
+  // =========================================================================
+
+  listCustomers(tenantId: string): CustomerDto[] {
+    return this.getStore(tenantId).customers;
+  }
+
+  createCustomer(auth: AuthContext, input: Omit<CustomerDto, 'id' | 'outstandingPaise'>): CustomerDto {
+    const store = this.getStore(auth.tenantId);
+    const created: CustomerDto = { id: randomUUID(), outstandingPaise: '0', ...input };
+    store.customers.push(created);
+    this.recordAudit(store, auth.userId, 'CUSTOMER_CREATED', 'Customer', created.id, created.name);
+    return created;
+  }
+
+  listSalesInvoices(tenantId: string): SalesInvoiceDto[] {
+    return this.getStore(tenantId).salesInvoices;
+  }
+
+  createSalesInvoice(auth: AuthContext, input: CreateSalesInvoiceRequest): SalesInvoiceDto {
+    const store = this.getStore(auth.tenantId);
+    const customer = store.customers.find((c) => c.id === input.customerId);
+    if (!customer) throw new NotFoundException('Customer not found');
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    if (!branch) throw new NotFoundException('Branch not found');
+    if (input.lines.length === 0) throw new BadRequestException('At least one line item is required');
+
+    const valuation = this.getStockValuation(auth.tenantId);
+    let subtotal = 0n;
+    let totalGst = 0n;
+
+    const lines = input.lines.map((l) => {
+      const item = store.items.find((i) => i.id === l.itemId);
+      if (!item) throw new NotFoundException(`Item ${l.itemId} not found`);
+      if (l.qty <= 0) throw new BadRequestException('Quantity must be positive');
+
+      const stockRow = valuation.find((v) => v.itemId === item.id && v.branchId === branch.id);
+      const onHand = stockRow?.qtyOnHand ?? 0;
+      if (onHand < l.qty) {
+        throw new BadRequestException(
+          `Insufficient stock for ${item.name} at ${branch.code}: on-hand ${onHand}, requested ${l.qty}`,
+        );
+      }
+
+      const unitPrice = BigInt(l.unitPricePaise);
+      const gross = unitPrice * BigInt(Math.round(l.qty));
+      const discBps = BigInt(l.discountBps ?? 0);
+      const discount = (gross * discBps) / 10000n;
+      const taxable = gross - discount;
+      const gst = (taxable * BigInt(item.gstRateBps)) / 10000n;
+      const lineTotal = taxable + gst;
+
+      subtotal += taxable;
+      totalGst += gst;
+
+      return {
+        id: randomUUID(),
+        itemId: item.id,
+        itemSku: item.sku,
+        itemName: item.name,
+        hsnCode: item.hsnCode,
+        qty: l.qty,
+        unitPricePaise: unitPrice.toString(),
+        discountBps: Number(discBps),
+        gstRateBps: item.gstRateBps,
+        taxablePaise: taxable.toString(),
+        gstPaise: gst.toString(),
+        lineTotalPaise: lineTotal.toString(),
+        avgCostPaise: stockRow?.avgUnitCostPaise ?? '0',
+      };
+    });
+
+    const total = subtotal + totalGst;
+    const isImmediate = input.paymentMode === 'CASH' || input.paymentMode === 'UPI';
+
+    if (!isImmediate) {
+      const limit = BigInt(customer.creditLimitPaise);
+      const currentOut = BigInt(customer.outstandingPaise);
+      if (limit > 0n && currentOut + total > limit) {
+        throw new BadRequestException(
+          `Credit limit exceeded for ${customer.name} (Limit: ${limit.toString()} p, New balance: ${(currentOut + total).toString()} p)`,
+        );
+      }
+      customer.outstandingPaise = (currentOut + total).toString();
+    }
+
+    store.counters.inv += 1;
+    const invId = randomUUID();
+    const invoiceNumber =
+      input.invoiceNumber?.trim() || `INV-26-${String(store.counters.inv).padStart(4, '0')}`;
+
+    const invoice: SalesInvoiceDto = {
+      id: invId,
+      invoiceNumber,
+      invoiceDate: new Date().toISOString().slice(0, 10),
+      branchId: branch.id,
+      branchName: branch.name,
+      customerId: customer.id,
+      customerName: customer.name,
+      customerGstin: customer.gstin,
+      subtotalPaise: subtotal.toString(),
+      gstPaise: totalGst.toString(),
+      totalPaise: total.toString(),
+      paidPaise: isImmediate ? total.toString() : '0',
+      paymentStatus: isImmediate ? 'PAID' : 'UNPAID',
+      lines: lines.map(({ avgCostPaise: _c, ...rest }) => rest),
+      createdAt: new Date().toISOString(),
+    };
+    store.salesInvoices.unshift(invoice);
+
+    for (const l of lines) {
+      const costUnit = BigInt(l.avgCostPaise);
+      const costVal = -(costUnit * BigInt(Math.round(l.qty)));
+      store.stockMovements.unshift({
+        id: randomUUID(),
+        branchId: branch.id,
+        branchName: branch.name,
+        itemId: l.itemId,
+        itemSku: l.itemSku,
+        itemName: l.itemName,
+        movementType: 'ISSUE',
+        qtyDelta: -l.qty,
+        unitCostPaise: l.avgCostPaise,
+        totalValuePaise: costVal.toString(),
+        sourceType: 'SALES_ORDER',
+        sourceId: invId,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    this.postJournal(
+      store,
+      'SALES_INVOICE',
+      invId,
+      `Sales Tax Invoice ${invoiceNumber} — ${customer.name}`,
+      [
+        {
+          accountCode: isImmediate ? '1110' : '1200',
+          accountName: isImmediate
+            ? `Cash / Bank (${input.paymentMode})`
+            : `Accounts Receivable — ${customer.name}`,
+          debitPaise: total,
+          creditPaise: 0n,
+        },
+        {
+          accountCode: '4000',
+          accountName: 'Sales Revenue',
+          debitPaise: 0n,
+          creditPaise: subtotal,
+        },
+        ...(totalGst > 0n
+          ? [
+              {
+                accountCode: '2210',
+                accountName: 'Output GST Payable',
+                debitPaise: 0n,
+                creditPaise: totalGst,
+              },
+            ]
+          : []),
+      ],
+    );
+
+    this.recordAudit(store, auth.userId, 'SALES_INVOICE_POSTED', 'SalesInvoice', invId, invoiceNumber);
+    return invoice;
+  }
+
+  transferStock(auth: AuthContext, input: TransferStockRequest) {
+    const store = this.getStore(auth.tenantId);
+    if (input.fromBranchId === input.toBranchId) {
+      throw new BadRequestException('Source and destination godowns must be different');
+    }
+    if (input.qty <= 0) throw new BadRequestException('Transfer quantity must be positive');
+
+    const fromBr = store.branches.find((b) => b.id === input.fromBranchId);
+    const toBr = store.branches.find((b) => b.id === input.toBranchId);
+    const item = store.items.find((i) => i.id === input.itemId);
+    if (!fromBr || !toBr || !item) throw new NotFoundException('Branch or item not found');
+
+    const valuation = this.getStockValuation(auth.tenantId);
+    const srcRow = valuation.find((v) => v.itemId === item.id && v.branchId === fromBr.id);
+    if (!srcRow || srcRow.qtyOnHand < input.qty) {
+      throw new BadRequestException(
+        `Insufficient stock in ${fromBr.code}: on-hand ${srcRow?.qtyOnHand ?? 0}, requested ${input.qty}`,
+      );
+    }
+
+    const transferId = randomUUID();
+    const unitCost = BigInt(srcRow.avgUnitCostPaise);
+    const val = unitCost * BigInt(Math.round(input.qty));
+    const now = new Date().toISOString();
+
+    store.stockMovements.unshift(
+      {
+        id: randomUUID(),
+        branchId: toBr.id,
+        branchName: toBr.name,
+        itemId: item.id,
+        itemSku: item.sku,
+        itemName: item.name,
+        batchNumber: input.batchNumber,
+        movementType: 'TRANSFER_IN',
+        qtyDelta: input.qty,
+        unitCostPaise: srcRow.avgUnitCostPaise,
+        totalValuePaise: val.toString(),
+        sourceType: 'ADJUSTMENT',
+        sourceId: transferId,
+        createdAt: now,
+      },
+      {
+        id: randomUUID(),
+        branchId: fromBr.id,
+        branchName: fromBr.name,
+        itemId: item.id,
+        itemSku: item.sku,
+        itemName: item.name,
+        batchNumber: input.batchNumber,
+        movementType: 'TRANSFER_OUT',
+        qtyDelta: -input.qty,
+        unitCostPaise: srcRow.avgUnitCostPaise,
+        totalValuePaise: (-val).toString(),
+        sourceType: 'ADJUSTMENT',
+        sourceId: transferId,
+        createdAt: now,
+      },
+    );
+
+    this.recordAudit(
+      store,
+      auth.userId,
+      'STOCK_TRANSFERRED',
+      'StockMovement',
+      transferId,
+      `${input.qty} ${item.baseUnit} ${item.sku}: ${fromBr.code} → ${toBr.code}`,
+    );
+    return { transferId, status: 'TRANSFERRED' };
+  }
+
+  // =========================================================================
+  // IAM & OPERATOR PERMISSIONS
+  // =========================================================================
+
+  listUsers(tenantId: string): IamUserDto[] {
+    return this.getStore(tenantId).users;
+  }
+
+  createUser(auth: AuthContext, input: CreateIamUserRequest): IamUserDto {
+    if (auth.role !== 'owner') {
+      throw new ForbiddenException('Only Owner can create or modify IAM users.');
+    }
+    const store = this.getStore(auth.tenantId);
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    const roleDefaults: Record<UserRole, string[]> = {
+      owner: ['cockpit', 'quotes', 'po.approve', 'grn.post', 'landed_cost', 'invoice.match', 'tally.export', 'iam.manage'],
+      procurement_manager: ['quotes', 'po.create', 'po.approve_limited', 'landed_cost'],
+      warehouse_manager: ['grn.post', 'stock.view'],
+      accounts_manager: ['invoice.match', 'payment.record', 'landed_cost', 'tally.export'],
+      salesperson: ['stock.view'],
+      external_ca: ['journals.read', 'tally.export', 'audit.read'],
+    };
+    const user: IamUserDto = {
+      id: randomUUID(),
+      fullName: input.fullName,
+      email: input.email,
+      role: input.role,
+      branchId: branch?.id,
+      branchName: branch ? branch.name : 'All Branches',
+      approvalLimitPaise: input.approvalLimitPaise,
+      mfaEnabled: input.mfaEnabled ?? (input.role === 'owner' || input.role === 'external_ca'),
+      isActive: true,
+      permissions: roleDefaults[input.role] ?? [],
+    };
+    store.users.push(user);
+    this.recordAudit(store, auth.userId, 'IAM_USER_CREATED', 'User', user.id, `${user.fullName} (${user.role})`);
+    return user;
+  }
+
+  updateUser(auth: AuthContext, userId: string, input: UpdateIamUserRequest): IamUserDto {
+    if (auth.role !== 'owner') {
+      throw new ForbiddenException('Only Owner can update IAM permissions.');
+    }
+    const store = this.getStore(auth.tenantId);
+    const user = store.users.find((u) => u.id === userId);
+    if (!user) throw new NotFoundException('User not found');
+    if (input.approvalLimitPaise !== undefined) user.approvalLimitPaise = input.approvalLimitPaise;
+    if (input.isActive !== undefined) user.isActive = input.isActive;
+    if (input.permissions !== undefined) user.permissions = input.permissions;
+    this.recordAudit(store, auth.userId, 'IAM_USER_UPDATED', 'User', user.id, `Updated powers for ${user.fullName}`);
+    return user;
+  }
+
+  // =========================================================================
+  // SEED DATA (REALISTIC INDIAN B2B DISTRIBUTOR)
+  // =========================================================================
+
+  private createSeedStore(): TenantStore {
+    const branchHq: BranchDto = {
+      id: '00000000-0000-0000-0000-000000000011',
+      code: 'MUM-HQ',
+      name: 'Mumbai Andheri Hub',
+      address: 'MIDC Cross Rd B, Andheri East, Mumbai 400093',
+      isDefault: true,
+    };
+    const branchPune: BranchDto = {
+      id: '00000000-0000-0000-0000-000000000012',
+      code: 'PUN-WH',
+      name: 'Pune Chakan Warehouse',
+      address: 'Phase II Industrial Area, Chakan, Pune 410501',
+      isDefault: false,
+    };
+
+    const sup1: SupplierDto = {
+      id: '00000000-0000-0000-0000-000000000021',
+      code: 'SUP-MED01',
+      name: 'MedLine Healthcare Pvt Ltd',
+      gstin: '27AAACM9876E1Z2',
+      phone: '+91 22 4012 8800',
+      email: 'dispatch@medlineindia.in',
+      paymentDays: 30,
+      tallyName: 'MedLine Healthcare Pvt Ltd',
+    };
+    const sup2: SupplierDto = {
+      id: '00000000-0000-0000-0000-000000000022',
+      code: 'SUP-STE02',
+      name: 'SterilePack Surgicals LLP',
+      gstin: '24AABFS4412K1Z8',
+      phone: '+91 79 2658 1190',
+      email: 'orders@sterilepack.co.in',
+      paymentDays: 45,
+      tallyName: 'SterilePack Surgicals LLP',
+    };
+
+    const item1: ItemDto = {
+      id: '00000000-0000-0000-0000-000000000031',
+      sku: 'SURG-GLV-NIT-M',
+      name: 'Nitrile Examination Gloves (Box/100)',
+      hsnCode: '40151900',
+      baseUnit: 'BOX',
+      gstRateBps: 1200,
+      trackBatch: true,
+      weightGrams: 620,
+      volumeCm3: 1800,
+      tallyName: 'Nitrile Gloves Box 100',
+    };
+    const item2: ItemDto = {
+      id: '00000000-0000-0000-0000-000000000032',
+      sku: 'SURG-CAN-20G',
+      name: 'IV Cannula 20G with Wings (Pack/50)',
+      hsnCode: '90183930',
+      baseUnit: 'PACK',
+      gstRateBps: 1200,
+      trackBatch: true,
+      weightGrams: 410,
+      volumeCm3: 1250,
+      tallyName: 'IV Cannula 20G Pack 50',
+    };
+    const item3: ItemDto = {
+      id: '00000000-0000-0000-0000-000000000033',
+      sku: 'SURG-GAZ-10X10',
+      name: 'Sterile Gauze Swabs 10x10cm (Pack/100)',
+      hsnCode: '30059040',
+      baseUnit: 'PACK',
+      gstRateBps: 500,
+      trackBatch: true,
+      weightGrams: 350,
+      volumeCm3: 2200,
+      tallyName: 'Sterile Gauze Swabs 10x10',
+    };
+
+    const quote1Id = '00000000-0000-0000-0000-000000000041';
+    const quote2Id = '00000000-0000-0000-0000-000000000042';
+    const po1Id = '00000000-0000-0000-0000-000000000051';
+    const po2Id = '00000000-0000-0000-0000-000000000052';
+    const grn1Id = '00000000-0000-0000-0000-000000000061';
+
+    const now = new Date().toISOString();
+
+    const store: TenantStore = {
+      tenantName: 'Apex MedSupply Distributors Pvt Ltd',
+      branches: [branchHq, branchPune],
+      users: [
+        {
+          id: '00000000-0000-0000-0000-000000000101',
+          fullName: 'Rajesh Sharma',
+          email: 'rajesh@apexmed.in',
+          role: 'owner',
+          branchName: 'All Branches',
+          approvalLimitPaise: '1000000000',
+          mfaEnabled: true,
+          isActive: true,
+          permissions: ['cockpit', 'quotes', 'po.approve', 'grn.post', 'landed_cost', 'invoice.match', 'tally.export', 'iam.manage'],
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000102',
+          fullName: 'Priya Nair',
+          email: 'priya@apexmed.in',
+          role: 'procurement_manager',
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          approvalLimitPaise: '5000000', // ₹50,000
+          mfaEnabled: true,
+          isActive: true,
+          permissions: ['quotes', 'po.create', 'po.approve_limited', 'landed_cost'],
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000103',
+          fullName: 'Vikram Patel',
+          email: 'vikram@apexmed.in',
+          role: 'warehouse_manager',
+          branchId: branchPune.id,
+          branchName: branchPune.name,
+          approvalLimitPaise: '0',
+          mfaEnabled: false,
+          isActive: true,
+          permissions: ['grn.post', 'stock.view'],
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000104',
+          fullName: 'Anita Desai',
+          email: 'anita@apexmed.in',
+          role: 'accounts_manager',
+          branchName: 'All Branches',
+          approvalLimitPaise: '2500000', // ₹25,000
+          mfaEnabled: true,
+          isActive: true,
+          permissions: ['invoice.match', 'payment.record', 'landed_cost', 'tally.export'],
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000106',
+          fullName: 'CA Suresh Mehta',
+          email: 'suresh.ca@mehtaassociates.in',
+          role: 'external_ca',
+          branchName: 'All Branches (Read-Only)',
+          approvalLimitPaise: '0',
+          mfaEnabled: true,
+          isActive: true,
+          accessExpiresAt: '2027-03-31',
+          permissions: ['journals.read', 'tally.export', 'audit.read'],
+        },
+      ],
+      suppliers: [sup1, sup2],
+      customers: [
+        {
+          id: '00000000-0000-0000-0000-000000000201',
+          code: 'CUST-APO01',
+          name: 'Apollo City Hospital & Trauma',
+          gstin: '27AAACA8821B1Z9',
+          phone: '+91 22 6120 4400',
+          city: 'Mumbai',
+          creditLimitPaise: '25000000', // ₹2,50,000
+          outstandingPaise: '0',
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000202',
+          code: 'CUST-LIF02',
+          name: 'LifeCare Medicals & Surgicals',
+          gstin: '27AABFL3310M1Z4',
+          phone: '+91 20 2566 9100',
+          city: 'Pune',
+          creditLimitPaise: '10000000', // ₹1,00,000
+          outstandingPaise: '0',
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000203',
+          code: 'CUST-SAH03',
+          name: 'Sahyadri Diagnostic Clinics',
+          gstin: '27AADCS7741P1Z1',
+          phone: '+91 22 2890 1122',
+          city: 'Thane',
+          creditLimitPaise: '15000000', // ₹1,50,000
+          outstandingPaise: '0',
+        },
+      ],
+      items: [item1, item2, item3],
+      quotes: [
+        {
+          id: quote1Id,
+          supplierId: sup1.id,
+          supplierName: sup1.name,
+          quoteNumber: 'QT-MED-2026-014',
+          version: 1,
+          status: 'APPROVED',
+          validUntil: '2026-12-31',
+          leadTimeDays: 3,
+          freightTerms: 'Ex-Works Bhiwandi (Freight Extra)',
+          extractedByAi: true,
+          lines: [
+            {
+              id: randomUUID(),
+              itemId: item1.id,
+              itemSku: item1.sku,
+              itemName: item1.name,
+              qty: 100,
+              unitPricePaise: '24500', // ₹245.00
+              gstRateBps: 1200,
+            },
+            {
+              id: randomUUID(),
+              itemId: item2.id,
+              itemSku: item2.sku,
+              itemName: item2.name,
+              qty: 50,
+              unitPricePaise: '48000', // ₹480.00
+              gstRateBps: 1200,
+            },
+          ],
+          totalBasePaise: '4850000', // ₹48,500.00
+          estimatedFreightPaise: '185000', // ₹1,850.00
+          totalLandedPaise: '5035000',
+          createdAt: now,
+        },
+        {
+          id: quote2Id,
+          supplierId: sup2.id,
+          supplierName: sup2.name,
+          quoteNumber: 'QT-STE-2026-089',
+          version: 1,
+          status: 'APPROVED',
+          validUntil: '2026-12-25',
+          leadTimeDays: 5,
+          freightTerms: 'FOR Mumbai (Includes Transit Insurance)',
+          extractedByAi: false,
+          lines: [
+            {
+              id: randomUUID(),
+              itemId: item3.id,
+              itemSku: item3.sku,
+              itemName: item3.name,
+              qty: 200,
+              unitPricePaise: '14000', // ₹140.00
+              gstRateBps: 500,
+            },
+            {
+              id: randomUUID(),
+              itemId: item1.id,
+              itemSku: item1.sku,
+              itemName: item1.name,
+              qty: 100,
+              unitPricePaise: '25200', // ₹252.00
+              gstRateBps: 1200,
+            },
+          ],
+          totalBasePaise: '5320000', // ₹53,200.00
+          estimatedFreightPaise: '0',
+          totalLandedPaise: '5320000',
+          createdAt: now,
+        },
+      ],
+      purchaseOrders: [
+        {
+          id: po1Id,
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          supplierId: sup1.id,
+          supplierName: sup1.name,
+          poNumber: 'PO-2026-0001',
+          quoteId: quote1Id,
+          quoteVersion: 1,
+          status: 'RECEIVED',
+          totalPaise: '4850000',
+          createdById: '00000000-0000-0000-0000-000000000102',
+          approvedById: '00000000-0000-0000-0000-000000000101',
+          approvedAt: now,
+          version: 2,
+          lines: [
+            {
+              id: randomUUID(),
+              itemId: item1.id,
+              itemSku: item1.sku,
+              itemName: item1.name,
+              orderedQty: 100,
+              receivedQty: 100,
+              unitPricePaise: '24500',
+              gstRateBps: 1200,
+            },
+            {
+              id: randomUUID(),
+              itemId: item2.id,
+              itemSku: item2.sku,
+              itemName: item2.name,
+              orderedQty: 50,
+              receivedQty: 50,
+              unitPricePaise: '48000',
+              gstRateBps: 1200,
+            },
+          ],
+          createdAt: now,
+        },
+        {
+          id: po2Id,
+          branchId: branchPune.id,
+          branchName: branchPune.name,
+          supplierId: sup2.id,
+          supplierName: sup2.name,
+          poNumber: 'PO-2026-0002',
+          quoteId: quote2Id,
+          quoteVersion: 1,
+          status: 'PENDING_APPROVAL',
+          totalPaise: '5320000', // ₹53,200 (exceeds ₹50,000 PM limit -> requires Owner)
+          createdById: '00000000-0000-0000-0000-000000000102',
+          version: 1,
+          lines: [
+            {
+              id: randomUUID(),
+              itemId: item3.id,
+              itemSku: item3.sku,
+              itemName: item3.name,
+              orderedQty: 200,
+              receivedQty: 0,
+              unitPricePaise: '14000',
+              gstRateBps: 500,
+            },
+            {
+              id: randomUUID(),
+              itemId: item1.id,
+              itemSku: item1.sku,
+              itemName: item1.name,
+              orderedQty: 100,
+              receivedQty: 0,
+              unitPricePaise: '25200',
+              gstRateBps: 1200,
+            },
+          ],
+          createdAt: now,
+        },
+      ],
+      goodsReceipts: [
+        {
+          id: grn1Id,
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          poId: po1Id,
+          poNumber: 'PO-2026-0001',
+          grnNumber: 'GRN-2026-0001',
+          status: 'POSTED',
+          provisional: false,
+          receivedAt: now,
+          version: 1,
+          lines: [
+            {
+              id: randomUUID(),
+              itemId: item1.id,
+              itemSku: item1.sku,
+              itemName: item1.name,
+              acceptedQty: 100,
+              rejectedQty: 0,
+              unitPricePaise: '24500',
+              batchNumber: 'B-NIT-2611',
+              expiryDate: '2029-11-30',
+            },
+            {
+              id: randomUUID(),
+              itemId: item2.id,
+              itemSku: item2.sku,
+              itemName: item2.name,
+              acceptedQty: 50,
+              rejectedQty: 0,
+              unitPricePaise: '48000',
+              batchNumber: 'B-IVC-2609',
+              expiryDate: '2029-09-30',
+            },
+          ],
+          totalBasePaise: '4850000',
+          landedCostAllocatedPaise: '185000',
+        },
+      ],
+      stockMovements: [
+        {
+          id: randomUUID(),
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          itemId: item1.id,
+          itemSku: item1.sku,
+          itemName: item1.name,
+          batchNumber: 'B-NIT-2611',
+          movementType: 'RECEIPT',
+          qtyDelta: 100,
+          unitCostPaise: '24500',
+          totalValuePaise: '2450000',
+          sourceType: 'GRN',
+          sourceId: grn1Id,
+          createdAt: now,
+        },
+        {
+          id: randomUUID(),
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          itemId: item2.id,
+          itemSku: item2.sku,
+          itemName: item2.name,
+          batchNumber: 'B-IVC-2609',
+          movementType: 'RECEIPT',
+          qtyDelta: 50,
+          unitCostPaise: '48000',
+          totalValuePaise: '2400000',
+          sourceType: 'GRN',
+          sourceId: grn1Id,
+          createdAt: now,
+        },
+        {
+          id: randomUUID(),
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          itemId: item1.id,
+          itemSku: item1.sku,
+          itemName: item1.name,
+          batchNumber: 'B-NIT-2611',
+          movementType: 'LANDED_COST_ADJUST',
+          qtyDelta: 0,
+          unitCostPaise: '25434',
+          totalValuePaise: '93454',
+          sourceType: 'LANDED_COST',
+          sourceId: '00000000-0000-0000-0000-000000000071',
+          createdAt: now,
+        },
+        {
+          id: randomUUID(),
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          itemId: item2.id,
+          itemSku: item2.sku,
+          itemName: item2.name,
+          batchNumber: 'B-IVC-2609',
+          movementType: 'LANDED_COST_ADJUST',
+          qtyDelta: 0,
+          unitCostPaise: '49830',
+          totalValuePaise: '91546',
+          sourceType: 'LANDED_COST',
+          sourceId: '00000000-0000-0000-0000-000000000071',
+          createdAt: now,
+        },
+      ],
+      landedCosts: [
+        {
+          id: '00000000-0000-0000-0000-000000000071',
+          grnId: grn1Id,
+          grnNumber: 'GRN-2026-0001',
+          allocationMethod: 'VALUE',
+          totalChargesPaise: '185000',
+          itcEligiblePaise: '0',
+          stockCapitalizedPaise: '185000',
+          status: 'POSTED',
+          charges: [
+            {
+              id: randomUUID(),
+              chargeType: 'FREIGHT',
+              amountPaise: '145000',
+              isItcEligible: false,
+              description: 'Inbound road freight Bhiwandi → Andheri',
+            },
+            {
+              id: randomUUID(),
+              chargeType: 'LOADING_HANDLING',
+              amountPaise: '40000',
+              isItcEligible: false,
+              description: 'Unloading & bay handling',
+            },
+          ],
+          lineAllocations: [
+            {
+              lineId: randomUUID(),
+              itemId: item1.id,
+              itemName: item1.name,
+              allocatedChargePaise: '93454',
+              newUnitCostPaise: '25434',
+            },
+            {
+              lineId: randomUUID(),
+              itemId: item2.id,
+              itemName: item2.name,
+              allocatedChargePaise: '91546',
+              newUnitCostPaise: '49830',
+            },
+          ],
+          createdAt: now,
+        },
+      ],
+      invoices: [
+        {
+          id: randomUUID(),
+          supplierId: sup1.id,
+          supplierName: sup1.name,
+          poId: po1Id,
+          poNumber: 'PO-2026-0001',
+          invoiceNumber: 'INV/ML/26-27/0412',
+          invoiceDate: '2026-12-08',
+          dueDate: '2027-01-07',
+          subtotalPaise: '4850000',
+          gstPaise: '582000',
+          totalPaise: '5432000',
+          paidPaise: '0',
+          matchStatus: 'MATCHED',
+          paymentStatus: 'UNPAID',
+          createdAt: now,
+        },
+      ],
+      salesInvoices: [],
+      journals: [],
+      auditLogs: [
+        {
+          id: randomUUID(),
+          actorId: '00000000-0000-0000-0000-000000000101',
+          action: 'LANDED_COST_POSTED',
+          entityType: 'LandedCostAllocation',
+          entityId: '00000000-0000-0000-0000-000000000071',
+          reason: 'Allocated ₹1,850.00 inbound freight & handling by VALUE',
+          createdAt: now,
+        },
+      ],
+      idempotencyCache: new Map(),
+      counters: { po: 2, grn: 1, jv: 0, inv: 0 },
+    };
+
+    // Post initial balanced journals for seeded GRN & Landed Cost
+    this.postJournal(store, 'GRN', grn1Id, 'Goods Receipt GRN-2026-0001 (PO-2026-0001)', [
+      {
+        accountCode: '1300',
+        accountName: 'Inventory Asset (Stock-in-Hand)',
+        debitPaise: 4850000n,
+        creditPaise: 0n,
+      },
+      {
+        accountCode: '2110',
+        accountName: 'GRN Clearing / Unbilled Payables',
+        debitPaise: 0n,
+        creditPaise: 4850000n,
+      },
+    ]);
+    this.postJournal(
+      store,
+      'LANDED_COST',
+      '00000000-0000-0000-0000-000000000071',
+      'Landed cost allocation (VALUE) on GRN-2026-0001',
+      [
+        {
+          accountCode: '1300',
+          accountName: 'Inventory Asset (Landed Cost Capitalized)',
+          debitPaise: 185000n,
+          creditPaise: 0n,
+        },
+        {
+          accountCode: '2120',
+          accountName: 'Freight & Clearing Charges Payable',
+          debitPaise: 0n,
+          creditPaise: 185000n,
+        },
+      ],
+    );
+
+    return store;
+  }
+}
