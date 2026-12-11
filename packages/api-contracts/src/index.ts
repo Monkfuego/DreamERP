@@ -77,6 +77,7 @@ export interface ItemDto {
   weightGrams?: number;
   volumeCm3?: number;
   tallyName?: string;
+  imageUrls?: string[];
 }
 
 export interface SupplierQuoteLineDto {
@@ -487,6 +488,7 @@ export interface UpdateItemRequest {
   mrpPaise?: string;
   trackBatch?: boolean;
   tallyName?: string;
+  imageUrls?: string[];
 }
 
 export interface UpdateCustomerRequest {
@@ -751,6 +753,279 @@ export interface AiQueryResponseDto {
   suggestedActionLabel?: string;
   whatsappDraft?: string;
 }
+
+export type ExpenseCategory =
+  | 'FREIGHT'
+  | 'RENT'
+  | 'ELECTRICITY'
+  | 'FUEL'
+  | 'MAINTENANCE'
+  | 'PAYROLL'
+  | 'INSURANCE'
+  | 'OTHER';
+
+export interface OperatingExpenseDto {
+  id: string;
+  voucherNumber: string;
+  category: ExpenseCategory;
+  branchId: string;
+  branchName: string;
+  costCentre: string;
+  vendorOrPayee: string;
+  billRef?: string;
+  expenseDate: string;
+  amountPaise: string;
+  gstPaise: string;
+  totalPaise: string;
+  paymentMode: 'BANK' | 'CASH' | 'UPI' | 'PAYABLE';
+  notes?: string;
+  createdAt: string;
+}
+
+export interface CreateOperatingExpenseRequest {
+  category: ExpenseCategory;
+  branchId: string;
+  costCentre?: string;
+  vendorOrPayee: string;
+  billRef?: string;
+  expenseDate?: string;
+  amountPaise: string;
+  gstPaise?: string;
+  paymentMode: 'BANK' | 'CASH' | 'UPI' | 'PAYABLE';
+  notes?: string;
+}
+
+export interface PurchaseReturnDto {
+  id: string;
+  debitNoteNumber: string;
+  supplierId: string;
+  supplierName: string;
+  branchId: string;
+  itemId: string;
+  itemName: string;
+  qty: number;
+  unitCostPaise: string;
+  gstPaise: string;
+  totalPaise: string;
+  reason: 'BREAKAGE' | 'EXPIRY' | 'QUALITY_REJECT' | 'RATE_DIFF';
+  createdAt: string;
+}
+
+export interface CreatePurchaseReturnRequest {
+  supplierId: string;
+  branchId: string;
+  itemId: string;
+  qty: number;
+  unitCostPaise: string;
+  reason: 'BREAKAGE' | 'EXPIRY' | 'QUALITY_REJECT' | 'RATE_DIFF';
+}
+
+export interface DispatchChallanDto {
+  id: string;
+  challanNumber: string;
+  salesInvoiceId: string;
+  invoiceNumber: string;
+  customerName: string;
+  branchId: string;
+  carrierName: string;
+  trackingNumber: string;
+  vehicleNumber?: string;
+  ewayBillNumber?: string;
+  status: 'PACKED' | 'DISPATCHED' | 'DELIVERED';
+  dispatchedAt: string;
+  deliveredAt?: string;
+  podNotes?: string;
+}
+
+export interface CreateDispatchChallanRequest {
+  salesInvoiceId: string;
+  carrierName: string;
+  trackingNumber: string;
+  vehicleNumber?: string;
+  ewayBillNumber?: string;
+}
+
+export interface UnifiedOpsItemDto {
+  id: string;
+  refNumber: string;
+  flow: 'ORDER_TO_CASH' | 'PROCURE_TO_PAY';
+  partyName: string;
+  stageLabel: string;
+  ownerRole: string;
+  amountPaise: string;
+  nextActionLabel: string;
+  targetTab: string;
+  exceptionText?: string;
+  updatedAt: string;
+}
+
+export interface ProfitabilityReportDto {
+  skuProfitability: Array<{
+    itemId: string;
+    sku: string;
+    itemName: string;
+    qtySold: number;
+    revenuePaise: string;
+    cogsPaise: string;
+    grossProfitPaise: string;
+    marginPct: number;
+  }>;
+  customerProfitability: Array<{
+    customerId: string;
+    customerName: string;
+    invoiceCount: number;
+    revenuePaise: string;
+    cogsPaise: string;
+    grossProfitPaise: string;
+    marginPct: number;
+  }>;
+  totalOperatingExpensePaise: string;
+}
+
+export interface BusinessTargetDto {
+  monthlyRevenueTargetPaise: string;
+  grossMarginTargetPct: number;
+  maxOperatingExpensePaise: string;
+  targetCollectionDays: number;
+}
+
+export interface ForecastSeriesPointDto {
+  label: string;
+  actualRevenuePaise?: string;
+  forecastRevenuePaise: string;
+  targetRevenuePaise: string;
+  projectedCashflowPaise: string;
+}
+
+export interface InventoryForecastRowDto {
+  itemId: string;
+  sku: string;
+  itemName: string;
+  abcClass: 'A' | 'B' | 'C';
+  qtyOnHand: number;
+  avgDailyDemand: number;
+  daysOfStockLeft: number;
+  recommendedEoqQty: number;
+  stockoutRisk: 'HIGH' | 'MEDIUM' | 'LOW';
+}
+
+export interface MlRecommendationDto {
+  id: string;
+  modelName: string;
+  confidencePct: number;
+  title: string;
+  rationale: string;
+  expectedImpactText: string;
+  suggestedCommand: string;
+}
+
+export interface ForecastAnalyticsDto {
+  targets: BusinessTargetDto;
+  currentMonthRevenuePaise: string;
+  projectedNext30DaysPaise: string;
+  projectedNext90DaysPaise: string;
+  regressionSlopePctPerMonth: number;
+  weightedPipelinePaise: string;
+  actualGrossMarginPct: number;
+  actualOperatingExpensePaise: string;
+  cashRunwayDays: number;
+  series: ForecastSeriesPointDto[];
+  inventoryForecast: InventoryForecastRowDto[];
+  recommendations: MlRecommendationDto[];
+}
+
+export type AiActionType =
+  | 'CREATE_CRM_LEAD'
+  | 'CREATE_SALES_QUOTE'
+  | 'CREATE_REORDER_PO'
+  | 'RECORD_EXPENSE'
+  | 'CREATE_DISPATCH'
+  | 'UPDATE_TARGET';
+
+export interface AiActionRunDto {
+  id: string;
+  runNumber: string;
+  actionType: AiActionType;
+  prompt: string;
+  summary: string;
+  status: 'PROPOSED' | 'EXECUTED' | 'REJECTED';
+  actorType: 'DREAM_AI' | 'HUMAN_EDITED';
+  confidencePct: number;
+  payload: Record<string, string | number>;
+  editedByUser?: string;
+  resultRef?: string;
+  createdAt: string;
+  executedAt?: string;
+}
+
+export interface AiActionStatsDto {
+  totalRuns: number;
+  executedCount: number;
+  proposedCount: number;
+  humanEditedCount: number;
+}
+
+export interface CustomerItemPriceHistoryDto {
+  customerId: string;
+  customerName: string;
+  itemId: string;
+  itemName: string;
+  lastRatePaise?: string;
+  lastDiscountPct?: number;
+  lastInvoiceNumber?: string;
+  lastSoldDate?: string;
+  history: Array<{
+    invoiceNumber: string;
+    date: string;
+    qty: number;
+    ratePaise: string;
+    discountPct: number;
+  }>;
+}
+
+export type PinboardColor = 'amber' | 'blue' | 'green' | 'purple' | 'slate';
+
+export interface PinboardNoteDto {
+  id: string;
+  title: string;
+  body: string;
+  tag: 'IDEA' | 'DEAL' | 'SUPPLIER' | 'REORDER' | 'TARGET';
+  color: PinboardColor;
+  x: number;
+  y: number;
+  updatedAt: string;
+}
+
+export interface CreatePinboardNoteRequest {
+  title: string;
+  body: string;
+  tag?: PinboardNoteDto['tag'];
+  color?: PinboardColor;
+  x?: number;
+  y?: number;
+}
+
+export interface UpdatePinboardNoteRequest {
+  title?: string;
+  body?: string;
+  tag?: PinboardNoteDto['tag'];
+  color?: PinboardColor;
+  x?: number;
+  y?: number;
+}
+
+export interface NotificationItemDto {
+  id: string;
+  severity: 'URGENT' | 'WARNING' | 'INFO';
+  category: 'PAYMENT' | 'STOCK' | 'APPROVAL' | 'CRM' | 'PINBOARD';
+  title: string;
+  detail: string;
+  targetTab: string;
+  createdAt: string;
+}
+
+
+
 
 
 

@@ -31,6 +31,15 @@ export class CrmController {
     return this.erp.updateCrmLeadStage(req.auth, id, body);
   }
 
+  @Post('leads/:id')
+  updateLead(
+    @Req() req: { auth: AuthContext },
+    @Param('id') id: string,
+    @Body() body: Partial<CreateCrmLeadDealRequest> & { stage?: 'NEW' | 'QUALIFIED' | 'QUOTED' | 'NEGOTIATION' | 'WON' | 'LOST' },
+  ) {
+    return this.erp.updateCrmLead(req.auth, id, body);
+  }
+
   @Post('leads/:id/convert')
   convertToCustomer(@Req() req: { auth: AuthContext }, @Param('id') id: string) {
     return this.erp.convertCrmLeadToCustomer(req.auth, id);
@@ -54,6 +63,15 @@ export class CrmController {
   @Post('quotes-orders/:id/confirm')
   confirmOrder(@Req() req: { auth: AuthContext }, @Param('id') id: string) {
     return this.erp.confirmSalesOrder(req.auth, id);
+  }
+
+  @Post('quotes-orders/:id')
+  updateQuoteOrder(
+    @Req() req: { auth: AuthContext },
+    @Param('id') id: string,
+    @Body() body: { validUntil?: string; deliveryDate?: string; notes?: string },
+  ) {
+    return this.erp.updateSalesQuoteOrder(req.auth, id, body);
   }
 
   @Post('quotes-orders/:id/convert-invoice')

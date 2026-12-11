@@ -11,6 +11,7 @@ import { SalesModule } from './modules/sales/sales.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { AiModule } from './modules/ai/ai.module';
+import { OpsModule } from './modules/ops/ops.module';
 
 @Controller('health')
 class HealthController {
@@ -34,6 +35,7 @@ class HealthController {
     SyncModule,
     CrmModule,
     AiModule,
+    OpsModule,
   ],
   controllers: [HealthController],
 })

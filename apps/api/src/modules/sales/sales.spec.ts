@@ -210,3 +210,143 @@ test('CRM lead-to-cash, Sales Order conversion, policy limits, and DreamAI insig
   assert.ok(aiResp.answer.includes('invoice'));
   assert.ok(aiResp.whatsappDraft && aiResp.whatsappDraft.includes(customer.name));
 });
+
+test('Unified Ops Desk, Operating Expenses, Purchase Returns, Dispatch POD, and Profitability work end-to-end', () => {
+  const erp = new ErpStateService();
+  const branches = erp.listBranches(TENANT_ID);
+  const suppliers = erp.listSuppliers(TENANT_ID);
+  const customers = erp.listCustomers(TENANT_ID);
+  const items = erp.listItems(TENANT_ID);
+
+  // 1. Operating Expense
+  const exp = erp.createOperatingExpense(ownerAuth, {
+    category: 'ELECTRICITY',
+    branchId: branches[0].id,
+    costCentre: 'MUM-HQ',
+    vendorOrPayee: 'Adani Electricity Mumbai',
+    amountPaise: '450000',
+    gstPaise: '0',
+    paymentMode: 'BANK',
+  });
+  assert.equal(exp.voucherNumber, 'EXP-26-0002');
+
+  // 2. Purchase Return (Debit Note)
+  const pr = erp.createPurchaseReturn(ownerAuth, {
+    supplierId: suppliers[0].id,
+    branchId: branches[0].id,
+    itemId: items[0].id,
+    qty: 2,
+    unitCostPaise: '24000',
+    reason: 'BREAKAGE',
+  });
+  assert.equal(pr.debitNoteNumber, 'DN-26-0001');
+
+  // 3. Sales Invoice -> Dispatch Challan -> POD Delivered
+  const inv = erp.createSalesInvoice(ownerAuth, {
+    customerId: customers[0].id,
+    branchId: branches[0].id,
+    paymentMode: 'CREDIT',
+    lines: [{ itemId: items[0].id, qty: 5, unitPricePaise: '32000', discountBps: 0 }],
+  });
+  const dc = erp.createDispatchChallan(ownerAuth, {
+    salesInvoiceId: inv.id,
+    carrierName: 'BlueDart Surface',
+    trackingNumber: 'BD-994120',
+    ewayBillNumber: 'EWB-27119044',
+  });
+  assert.equal(dc.status, 'DISPATCHED');
+  const delivered = erp.markChallanDelivered(ownerAuth, dc.id, 'Received by Stores');
+  assert.equal(delivered.status, 'DELIVERED');
+
+  // 4. Unified Ops Desk & Profitability
+  const desk = erp.getUnifiedOperationsDesk(TENANT_ID);
+  assert.ok(desk.length > 0);
+  const prof = erp.getProfitabilityReport(TENANT_ID);
+  assert.ok(prof.skuProfitability.length > 0);
+  assert.ok(prof.customerProfitability.length > 0);
+});
+
+test('Forecast Analytics, EOQ/ABC models, Business Targets, and Human-Editable AI Agent Runs work end-to-end', () => {
+  const erp = new ErpStateService();
+
+  // 1. Update Business Targets
+  const targets = erp.updateBusinessTargets(ownerAuth, {
+    monthlyRevenueTargetPaise: '40000000',
+    grossMarginTargetPct: 24,
+  });
+  assert.equal(targets.monthlyRevenueTargetPaise, '40000000');
+
+  // 2. Predictive Forecast + EOQ + ABC
+  const forecast = erp.getForecastAnalytics(TENANT_ID);
+  assert.equal(forecast.series.length, 7);
+  assert.ok(forecast.inventoryForecast.length > 0);
+  assert.ok(forecast.inventoryForecast[0].recommendedEoqQty >= 10);
+  assert.ok(forecast.recommendations.length > 0);
+
+  // 3. Stateful, Counted, Human-Editable AI Agent Run
+  const run = erp.proposeAiAction(ownerAuth, 'Add lead Apollo Navi Mumbai 150000', false);
+  assert.equal(run.status, 'PROPOSED');
+  assert.equal(run.actorType, 'DREAM_AI');
+
+  const edited = erp.updateAiRunPayload(ownerAuth, run.id, {
+    companyName: 'Apollo Navi Mumbai Super Specialty',
+    expectedInr: 175000,
+  });
+  assert.equal(edited.actorType, 'HUMAN_EDITED');
+
+  const executed = erp.executeAiRun(ownerAuth, run.id);
+  assert.equal(executed.status, 'EXECUTED');
+  assert.ok(executed.resultRef && executed.resultRef.startsWith('DEAL-'));
+
+  const stats = erp.getAiRunStats(TENANT_ID);
+  assert.equal(stats.totalRuns, 1);
+  assert.equal(stats.executedCount, 1);
+  assert.equal(stats.humanEditedCount, 1);
+
+  // 4. AI Reorder PO execution (quote auto-approved -> PO created)
+  const reorderRun = erp.proposeAiAction(ownerAuth, 'Reorder 40 Nitrile Gloves', true);
+  assert.equal(reorderRun.status, 'EXECUTED');
+  assert.ok(reorderRun.resultRef && reorderRun.resultRef.startsWith('PO-'));
+});
+
+test('Product Images (max 3), Customer Price History, Pinboard Notes, and Notifications work end-to-end', () => {
+  const erp = new ErpStateService();
+  const branches = erp.listBranches(TENANT_ID);
+  const customers = erp.listCustomers(TENANT_ID);
+  const items = erp.listItems(TENANT_ID);
+
+  // 1. Product multi-image (capped at 3)
+  const updatedItem = erp.updateItem(ownerAuth, items[0].id, {
+    imageUrls: ['https://img/1.png', 'https://img/2.png', 'https://img/3.png', 'https://img/4.png'],
+  });
+  assert.equal(updatedItem.imageUrls?.length, 3);
+
+  // 2. Customer historical price lookup
+  const inv = erp.createSalesInvoice(ownerAuth, {
+    customerId: customers[0].id,
+    branchId: branches[0].id,
+    paymentMode: 'CREDIT',
+    lines: [{ itemId: items[0].id, qty: 2, unitPricePaise: '31500', discountBps: 0 }],
+  });
+  const ph = erp.getCustomerItemPriceHistory(TENANT_ID, customers[0].id, items[0].id);
+  assert.equal(ph.lastRatePaise, '31500');
+  assert.equal(ph.lastInvoiceNumber, inv.invoiceNumber);
+
+  // 3. Business Pinboard CRUD + AI awareness
+  const note = erp.createPinboardNote(ownerAuth, {
+    title: 'Call Apollo Procurement',
+    body: 'Offer 3% scheme on 100 boxes',
+    tag: 'DEAL',
+    color: 'purple',
+  });
+  assert.equal(note.tag, 'DEAL');
+  const moved = erp.updatePinboardNote(ownerAuth, note.id, { x: 180, y: 220 });
+  assert.equal(moved.x, 180);
+
+  const aiPin = erp.answerAiQuery(TENANT_ID, 'Summarize my pinboard notes');
+  assert.ok(aiPin.answer.includes('Call Apollo Procurement'));
+
+  // 4. Smart Notifications
+  const notifs = erp.listNotifications(TENANT_ID);
+  assert.ok(notifs.length > 0);
+});

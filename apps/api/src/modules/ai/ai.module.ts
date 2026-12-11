@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Module, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Module, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { AiQueryRequest, ErpPolicySettingsDto } from '@dream-erp/api-contracts';
 import { OidcAuthGuard, type AuthContext } from '../../shared/auth.guard';
 import { ErpStateService } from '../../shared/erp-state.service';
@@ -26,6 +26,48 @@ export class AiController {
   @Post('policy')
   updatePolicy(@Req() req: { auth: AuthContext }, @Body() body: Partial<ErpPolicySettingsDto>) {
     return this.erp.updatePolicySettings(req.auth, body);
+  }
+
+  @Get('runs')
+  listRuns(@Req() req: { auth: AuthContext }) {
+    return this.erp.listAiRuns(req.auth.tenantId);
+  }
+
+  @Get('runs/stats')
+  getRunStats(@Req() req: { auth: AuthContext }) {
+    return this.erp.getAiRunStats(req.auth.tenantId);
+  }
+
+  @Post('runs/propose')
+  proposeAction(
+    @Req() req: { auth: AuthContext },
+    @Body() body: { prompt: string; autoExecute?: boolean },
+  ) {
+    return this.erp.proposeAiAction(req.auth, body?.prompt ?? '', Boolean(body?.autoExecute));
+  }
+
+  @Post('runs/:id/edit')
+  editRun(
+    @Req() req: { auth: AuthContext },
+    @Param('id') id: string,
+    @Body() body: { payload: Record<string, string | number> },
+  ) {
+    return this.erp.updateAiRunPayload(req.auth, id, body?.payload ?? {});
+  }
+
+  @Post('runs/:id/execute')
+  executeRun(@Req() req: { auth: AuthContext }, @Param('id') id: string) {
+    return this.erp.executeAiRun(req.auth, id);
+  }
+
+  @Post('runs/:id/reject')
+  rejectRun(@Req() req: { auth: AuthContext }, @Param('id') id: string) {
+    return this.erp.rejectAiRun(req.auth, id);
+  }
+
+  @Get('notifications')
+  listNotifications(@Req() req: { auth: AuthContext }) {
+    return this.erp.listNotifications(req.auth.tenantId);
   }
 }
 

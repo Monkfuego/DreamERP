@@ -92,7 +92,7 @@
         "email": "suresh.ca@mehtaassociates.in",
         "role": "external_ca",
         "branchName": "All Branches (Read-Only)",
-        "approvalLimitPaise": "0",
+        "approvalLimitPaise": "5000000",
         "mfaEnabled": true,
         "isActive": true,
         "accessExpiresAt": "2027-03-31",
@@ -179,7 +179,11 @@
         "trackBatch": true,
         "weightGrams": 620,
         "volumeCm3": 1800,
-        "tallyName": "Nitrile Gloves Box 100"
+        "tallyName": "Nitrile Gloves Box 100",
+        "imageUrls": [
+          "data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"40\"><rect width=\"40\" height=\"40\" fill=\"%233b82f6\"/></svg>",
+          "data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"40\"><rect width=\"40\" height=\"40\" fill=\"%2310b981\"/></svg>"
+        ]
       },
       {
         "id": "00000000-0000-0000-0000-000000000032",
@@ -211,6 +215,106 @@
       }
     ],
     "quotes": [
+      {
+        "id": "a6326769-48ca-48d8-89f7-48e1e60c7939",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "quoteNumber": "AI-QT-4",
+        "version": 2,
+        "status": "APPROVED",
+        "validUntil": "2026-12-26",
+        "extractedByAi": false,
+        "lines": [
+          {
+            "id": "515fcbdd-1be4-4988-8870-9292b81eeddd",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "qty": 60,
+            "unitPricePaise": "24000",
+            "gstRateBps": 1200
+          }
+        ],
+        "totalBasePaise": "1440000",
+        "estimatedFreightPaise": "0",
+        "totalLandedPaise": "1440000",
+        "createdAt": "2026-12-11T11:03:18.141Z"
+      },
+      {
+        "id": "65555875-84ab-4178-8dea-7224f5038468",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "quoteNumber": "AI-QT-4",
+        "version": 1,
+        "status": "APPROVED",
+        "validUntil": "2026-12-26",
+        "extractedByAi": false,
+        "lines": [
+          {
+            "id": "115fcfcc-8dec-4c99-a33f-8acf1a6f940e",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "qty": 38,
+            "unitPricePaise": "24000",
+            "gstRateBps": 1200
+          }
+        ],
+        "totalBasePaise": "912000",
+        "estimatedFreightPaise": "0",
+        "totalLandedPaise": "912000",
+        "createdAt": "2026-12-11T11:03:04.790Z"
+      },
+      {
+        "id": "8a5e1860-7aa0-4ab6-a98b-0c86118d8d91",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "quoteNumber": "AI-QT-1",
+        "version": 2,
+        "status": "SUBMITTED",
+        "validUntil": "2026-12-26",
+        "extractedByAi": false,
+        "lines": [
+          {
+            "id": "fce69322-dccb-488c-837c-fc27a6466461",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "qty": 60,
+            "unitPricePaise": "24000",
+            "gstRateBps": 1200
+          }
+        ],
+        "totalBasePaise": "1440000",
+        "estimatedFreightPaise": "0",
+        "totalLandedPaise": "1440000",
+        "createdAt": "2026-12-11T11:00:06.798Z"
+      },
+      {
+        "id": "11b2512a-5eb8-465c-a812-8638a73d82c1",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "quoteNumber": "AI-QT-1",
+        "version": 1,
+        "status": "SUBMITTED",
+        "validUntil": "2026-12-26",
+        "extractedByAi": false,
+        "lines": [
+          {
+            "id": "89b5de7e-09bb-49ff-b02e-159786aaec99",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "qty": 60,
+            "unitPricePaise": "24000",
+            "gstRateBps": 1200
+          }
+        ],
+        "totalBasePaise": "1440000",
+        "estimatedFreightPaise": "0",
+        "totalLandedPaise": "1440000",
+        "createdAt": "2026-12-11T10:59:17.332Z"
+      },
       {
         "id": "7a722f50-6d8c-4f50-beea-d4a01c355f8e",
         "supplierId": "00000000-0000-0000-0000-000000000021",
@@ -320,6 +424,60 @@
       }
     ],
     "purchaseOrders": [
+      {
+        "id": "0d55c492-9e52-4420-b1e0-f4f692d816d5",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "poNumber": "PO-2026-0004",
+        "quoteId": "a6326769-48ca-48d8-89f7-48e1e60c7939",
+        "quoteVersion": 2,
+        "status": "PENDING_APPROVAL",
+        "totalPaise": "1440000",
+        "createdById": "00000000-0000-0000-0000-000000000101",
+        "version": 1,
+        "lines": [
+          {
+            "id": "c14e02bc-10c6-4fa3-9d8e-43b96c5fdb5b",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "orderedQty": 60,
+            "receivedQty": 0,
+            "unitPricePaise": "24000",
+            "gstRateBps": 1200
+          }
+        ],
+        "createdAt": "2026-12-11T11:03:18.143Z"
+      },
+      {
+        "id": "07a7251d-fcfc-4068-8b54-8f61a23d2a05",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "poNumber": "PO-2026-0003",
+        "quoteId": "65555875-84ab-4178-8dea-7224f5038468",
+        "quoteVersion": 1,
+        "status": "PENDING_APPROVAL",
+        "totalPaise": "912000",
+        "createdById": "00000000-0000-0000-0000-000000000101",
+        "version": 1,
+        "lines": [
+          {
+            "id": "8d7618a1-7015-4dc6-915d-667e52d30a22",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "orderedQty": 38,
+            "receivedQty": 0,
+            "unitPricePaise": "24000",
+            "gstRateBps": 1200
+          }
+        ],
+        "createdAt": "2026-12-11T11:03:04.795Z"
+      },
       {
         "id": "00000000-0000-0000-0000-000000000051",
         "branchId": "00000000-0000-0000-0000-000000000011",
@@ -625,6 +783,22 @@
     ],
     "invoices": [
       {
+        "id": "1cf3b611-afa2-48aa-9bea-129c817df0b2",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "poId": "00000000-0000-0000-0000-000000000051",
+        "poNumber": "PO-2026-0001",
+        "invoiceNumber": "INV-2026-873",
+        "invoiceDate": "2026-12-11",
+        "subtotalPaise": "4850000",
+        "gstPaise": "582000",
+        "totalPaise": "5432000",
+        "paidPaise": "0",
+        "matchStatus": "MATCHED",
+        "paymentStatus": "UNPAID",
+        "createdAt": "2026-12-11T10:22:58.829Z"
+      },
+      {
         "id": "790d1e4b-aa29-4a31-b127-fc79d7f26f6c",
         "supplierId": "00000000-0000-0000-0000-000000000021",
         "supplierName": "MedLine Healthcare Pvt Ltd",
@@ -636,9 +810,9 @@
         "subtotalPaise": "4850000",
         "gstPaise": "582000",
         "totalPaise": "5432000",
-        "paidPaise": "0",
+        "paidPaise": "5432000",
         "matchStatus": "MATCHED",
-        "paymentStatus": "UNPAID",
+        "paymentStatus": "PAID",
         "createdAt": "2026-12-10T14:17:32.755Z"
       }
     ],
@@ -835,11 +1009,11 @@
         "gstin": "27AAACN4412M1Z8",
         "source": "REFERRAL",
         "stage": "NEGOTIATION",
-        "expectedValuePaise": "18500000",
+        "expectedValuePaise": "19000000",
         "probabilityPct": 80,
         "nextFollowUpDate": "2026-12-12",
         "assignedTo": "owner@dreamerp.local",
-        "notes": "Annual rate contract for Nitrile Gloves & IV Cannula",
+        "notes": "Annual rate contract for Nitrile Gloves & IV Cannula — updated",
         "createdAt": "2026-12-11T07:47:45.308Z",
         "convertedCustomerId": "0639fca6-332c-4f49-aee9-09253220d335"
       },
@@ -868,9 +1042,9 @@
         "city": "Thane",
         "gstin": "27AAACJ8821B1Z2",
         "source": "WHATSAPP",
-        "stage": "NEW",
+        "stage": "LOST",
         "expectedValuePaise": "6400000",
-        "probabilityPct": 20,
+        "probabilityPct": 0,
         "nextFollowUpDate": "2026-12-13",
         "assignedTo": "sales@dreamerp.local",
         "createdAt": "2026-12-11T07:47:45.308Z"
@@ -917,7 +1091,317 @@
       "requireHsnOnInvoice": true,
       "defaultPaymentTermsDays": 30
     },
+    "businessTargets": {
+      "monthlyRevenueTargetPaise": "35000000",
+      "grossMarginTargetPct": 22,
+      "maxOperatingExpensePaise": "6000000",
+      "targetCollectionDays": 21
+    },
+    "aiRuns": [
+      {
+        "id": "fe2d1e5b-096e-4c21-b8a4-3141e5c09864",
+        "runNumber": "AI-RUN-0006",
+        "actionType": "CREATE_CRM_LEAD",
+        "prompt": "erth — edrgthj",
+        "summary": "Create CRM Lead \"erth — edrgthj\" (Est. ₹85,000)",
+        "status": "PROPOSED",
+        "actorType": "DREAM_AI",
+        "confidencePct": 87,
+        "payload": {
+          "companyName": "erth — edrgthj",
+          "contactName": "Purchase Manager",
+          "phone": "+91 98200 00000",
+          "city": "Mumbai",
+          "expectedInr": 85000
+        },
+        "createdAt": "2026-12-11T11:47:12.039Z"
+      },
+      {
+        "id": "c27eae29-afe6-4262-9ff4-fe0aee117171",
+        "runNumber": "AI-RUN-0005",
+        "actionType": "CREATE_CRM_LEAD",
+        "prompt": "Bulk Syringe Offer — 5% off on 100+ boxes",
+        "summary": "Create CRM Lead \"Bulk Syringe Offer — % off on + boxes\" (Est. ₹85,000)",
+        "status": "PROPOSED",
+        "actorType": "DREAM_AI",
+        "confidencePct": 87,
+        "payload": {
+          "companyName": "Bulk Syringe Offer — % off on + boxes",
+          "contactName": "Purchase Manager",
+          "phone": "+91 98200 00000",
+          "city": "Mumbai",
+          "expectedInr": 85000
+        },
+        "createdAt": "2026-12-11T11:40:30.855Z"
+      },
+      {
+        "id": "da5898a2-338c-49b4-8889-b72b7c94eb8d",
+        "runNumber": "AI-RUN-0004",
+        "actionType": "CREATE_REORDER_PO",
+        "prompt": "Reorder 38 IV Cannula 20G with Wings (Pack/50)",
+        "summary": "Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "status": "EXECUTED",
+        "actorType": "DREAM_AI",
+        "confidencePct": 92,
+        "payload": {
+          "supplierId": "00000000-0000-0000-0000-000000000021",
+          "supplierName": "MedLine Healthcare Pvt Ltd",
+          "itemId": "00000000-0000-0000-0000-000000000032",
+          "itemName": "IV Cannula 20G with Wings (Pack/50)",
+          "qty": 38,
+          "unitPriceInr": 240
+        },
+        "createdAt": "2026-12-11T11:03:04.785Z",
+        "resultRef": "PO-2026-0003",
+        "executedAt": "2026-12-11T11:03:04.797Z"
+      },
+      {
+        "id": "86180314-6758-4e60-b010-743aff49eccb",
+        "runNumber": "AI-RUN-0003",
+        "actionType": "CREATE_REORDER_PO",
+        "prompt": "Reorder 38 IV Cannula 20G with Wings (Pack/50)",
+        "summary": "Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "status": "PROPOSED",
+        "actorType": "DREAM_AI",
+        "confidencePct": 92,
+        "payload": {
+          "supplierId": "00000000-0000-0000-0000-000000000021",
+          "supplierName": "MedLine Healthcare Pvt Ltd",
+          "itemId": "00000000-0000-0000-0000-000000000032",
+          "itemName": "IV Cannula 20G with Wings (Pack/50)",
+          "qty": 38,
+          "unitPriceInr": 240
+        },
+        "createdAt": "2026-12-11T11:03:02.057Z"
+      },
+      {
+        "id": "ef78a09c-b462-4e77-9375-57a085493994",
+        "runNumber": "AI-RUN-0002",
+        "actionType": "CREATE_REORDER_PO",
+        "prompt": "Reorder 38 IV Cannula 20G with Wings (Pack/50)",
+        "summary": "Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "status": "PROPOSED",
+        "actorType": "DREAM_AI",
+        "confidencePct": 92,
+        "payload": {
+          "supplierId": "00000000-0000-0000-0000-000000000021",
+          "supplierName": "MedLine Healthcare Pvt Ltd",
+          "itemId": "00000000-0000-0000-0000-000000000032",
+          "itemName": "IV Cannula 20G with Wings (Pack/50)",
+          "qty": 38,
+          "unitPriceInr": 240
+        },
+        "createdAt": "2026-12-11T11:00:57.057Z"
+      },
+      {
+        "id": "4a1e7059-b9a2-4a28-a014-fafd66c29854",
+        "runNumber": "AI-RUN-0001",
+        "actionType": "CREATE_REORDER_PO",
+        "prompt": "Reorder 38 IV Cannula 20G with Wings (Pack/50)",
+        "summary": "Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "status": "EXECUTED",
+        "actorType": "HUMAN_EDITED",
+        "confidencePct": 92,
+        "payload": {
+          "supplierId": "00000000-0000-0000-0000-000000000021",
+          "supplierName": "MedLine Healthcare Pvt Ltd",
+          "itemId": "00000000-0000-0000-0000-000000000032",
+          "itemName": "IV Cannula 20G with Wings (Pack/50)",
+          "qty": 60,
+          "unitPriceInr": 240
+        },
+        "createdAt": "2026-12-11T10:58:47.787Z",
+        "editedByUser": "00000000-0000-0000-0000-000000000101",
+        "resultRef": "PO-2026-0004",
+        "executedAt": "2026-12-11T11:03:18.147Z"
+      }
+    ],
+    "pinboardNotes": [
+      {
+        "id": "fbf47fdb-5475-41e2-9635-08304b00aa79",
+        "title": "erth",
+        "body": "edrgthj",
+        "tag": "SUPPLIER",
+        "color": "amber",
+        "x": 381,
+        "y": 361,
+        "updatedAt": "2026-12-11T11:51:47.585Z"
+      },
+      {
+        "id": "eaca36c8-c528-4cca-a777-23fc51536706",
+        "title": "Bulk Syringe Offer",
+        "body": "5% off on 100+ boxes",
+        "tag": "DEAL",
+        "color": "amber",
+        "x": 58,
+        "y": 324,
+        "updatedAt": "2026-12-11T11:51:48.201Z"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000801",
+        "title": "Nanavati Annual Rate Contract",
+        "body": "Quote ₹305/box on Nitrile Gloves if order >= 200 boxes before Friday.",
+        "tag": "DEAL",
+        "color": "purple",
+        "x": 80,
+        "y": 32,
+        "updatedAt": "2026-12-11T11:52:01.976Z"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000802",
+        "title": "Check MedLine Freight Discount",
+        "body": "Ask MedLine Healthcare for 2% freight rebate on POs above ₹50,000.",
+        "tag": "SUPPLIER",
+        "color": "amber",
+        "x": 732,
+        "y": 32,
+        "updatedAt": "2026-12-11T11:52:11.751Z"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000803",
+        "title": "Q1 Hospital Outreach Goal",
+        "body": "Add 5 new diagnostic clinics in Pune & Thane with 21-day credit limit.",
+        "tag": "TARGET",
+        "color": "green",
+        "x": 421,
+        "y": 137,
+        "updatedAt": "2026-12-11T11:52:02.736Z"
+      }
+    ],
+    "operatingExpenses": [
+      {
+        "id": "1febd1e3-9bc8-41dc-a31f-ced47716d23c",
+        "voucherNumber": "EXP-26-0002",
+        "category": "ELECTRICITY",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "costCentre": "MUM-HQ",
+        "vendorOrPayee": "Adani Electricity",
+        "expenseDate": "2026-12-11",
+        "amountPaise": "120000",
+        "gstPaise": "0",
+        "totalPaise": "120000",
+        "paymentMode": "BANK",
+        "createdAt": "2026-12-11T10:09:06.203Z"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000701",
+        "voucherNumber": "EXP-26-0001",
+        "category": "RENT",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "costCentre": "MUM-HQ",
+        "vendorOrPayee": "Andheri Industrial Estate Trust (Verified)",
+        "billRef": "RENT-DEC-26",
+        "expenseDate": "2026-12-01",
+        "amountPaise": "3600000",
+        "gstPaise": "630000",
+        "totalPaise": "4230000",
+        "paymentMode": "BANK",
+        "notes": "Monthly godown & dispatch bay rent",
+        "createdAt": "2026-12-11T10:06:14.340Z"
+      }
+    ],
+    "purchaseReturns": [],
+    "dispatchChallans": [
+      {
+        "id": "005b0c09-c0ee-4c40-b421-a58c704dc2b8",
+        "challanNumber": "DC-26-0001",
+        "salesInvoiceId": "8b2decad-a14c-4c60-aa51-b1ac4cb117aa",
+        "invoiceNumber": "INV-26-0004",
+        "customerName": "Apollo City Hospital & Trauma",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "carrierName": "BlueDart Surface",
+        "trackingNumber": "LR-398509",
+        "status": "DELIVERED",
+        "dispatchedAt": "2026-12-11T10:08:19.958Z",
+        "deliveredAt": "2026-12-11T10:08:31.985Z",
+        "podNotes": "Signed POD received"
+      }
+    ],
     "journals": [
+      {
+        "id": "db8f3961-7a80-4eef-be45-691b6464085a",
+        "entryNumber": "JV-2026-0010",
+        "postingDate": "2026-12-11",
+        "sourceType": "PAYMENT",
+        "sourceId": "790d1e4b-aa29-4a31-b127-fc79d7f26f6c",
+        "narration": "Payment NEFT-86228 against INV/ML/26-27/0412",
+        "lines": [
+          {
+            "id": "4b1a46cb-2a97-4054-8167-a892339e1900",
+            "accountCode": "2100",
+            "accountName": "Accounts Payable — MedLine Healthcare Pvt Ltd",
+            "debitPaise": "5432000",
+            "creditPaise": "0"
+          },
+          {
+            "id": "6f471a94-ee57-418d-b5fe-027ea1e190f6",
+            "accountCode": "1110",
+            "accountName": "Bank Account (HDFC Current)",
+            "debitPaise": "0",
+            "creditPaise": "5432000"
+          }
+        ],
+        "createdAt": "2026-12-11T10:23:09.623Z"
+      },
+      {
+        "id": "29acd0db-020c-4b8f-a75a-75267b17d41c",
+        "entryNumber": "JV-2026-0009",
+        "postingDate": "2026-12-11",
+        "sourceType": "SUPPLIER_INVOICE",
+        "sourceId": "1cf3b611-afa2-48aa-9bea-129c817df0b2",
+        "narration": "Supplier Invoice INV-2026-873 — MedLine Healthcare Pvt Ltd",
+        "lines": [
+          {
+            "id": "1830f189-c320-4698-a927-3522efe13022",
+            "accountCode": "2110",
+            "accountName": "GRN Clearing / Unbilled Payables",
+            "debitPaise": "4850000",
+            "creditPaise": "0"
+          },
+          {
+            "id": "cb9a31ff-c9be-41b2-a593-5270671e8339",
+            "accountCode": "1410",
+            "accountName": "Input Tax Credit Receivable (GST)",
+            "debitPaise": "582000",
+            "creditPaise": "0"
+          },
+          {
+            "id": "dc93d399-7657-45d6-8d25-c950db87be13",
+            "accountCode": "2100",
+            "accountName": "Accounts Payable — MedLine Healthcare Pvt Ltd",
+            "debitPaise": "0",
+            "creditPaise": "5432000"
+          }
+        ],
+        "createdAt": "2026-12-11T10:22:58.944Z"
+      },
+      {
+        "id": "2e4c1b0e-c175-4464-aeff-48f03b54e749",
+        "entryNumber": "JV-2026-0008",
+        "postingDate": "2026-12-11",
+        "sourceType": "MANUAL_JV",
+        "sourceId": "1febd1e3-9bc8-41dc-a31f-ced47716d23c",
+        "narration": "EXP-26-0002 — ELECTRICITY (Adani Electricity)",
+        "lines": [
+          {
+            "id": "d201524b-cd1c-476d-9790-08bd8eaaa147",
+            "accountCode": "5200",
+            "accountName": "Operating Expense (ELECTRICITY)",
+            "debitPaise": "120000",
+            "creditPaise": "0"
+          },
+          {
+            "id": "ae6fbea4-50d3-4e0b-9911-38b238924a12",
+            "accountCode": "1110",
+            "accountName": "Bank / Cash Account",
+            "debitPaise": "0",
+            "creditPaise": "120000"
+          }
+        ],
+        "createdAt": "2026-12-11T10:09:06.203Z"
+      },
       {
         "id": "f25501ab-5967-4b66-9268-f060def191d7",
         "entryNumber": "JV-2026-0007",
@@ -1124,6 +1608,357 @@
     ],
     "auditLogs": [
       {
+        "id": "c1e5b728-f5b6-4c62-97a1-38f9f5fc4180",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "EXPENSE_UPDATED",
+        "entityType": "OperatingExpense",
+        "entityId": "00000000-0000-0000-0000-000000000701",
+        "reason": "EXP-26-0001",
+        "createdAt": "2026-12-11T12:21:23.440Z"
+      },
+      {
+        "id": "930ba111-4874-4a27-a227-0be50551c16c",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_LEAD_UPDATED",
+        "entityType": "CrmLeadDeal",
+        "entityId": "00000000-0000-0000-0000-000000000501",
+        "reason": "DEAL-26-001",
+        "createdAt": "2026-12-11T12:20:45.523Z"
+      },
+      {
+        "id": "e48bde2b-873b-4082-9371-aa8b37515d5b",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "TARGETS_UPDATED",
+        "entityType": "BusinessTarget",
+        "entityId": "00000000-0000-0000-0000-000000000001",
+        "reason": "Monthly rev target: 35000000 p, Margin target: 22%",
+        "createdAt": "2026-12-11T11:52:34.635Z"
+      },
+      {
+        "id": "d3e6d457-63cc-4944-ade0-eadc0ed229d2",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_PROPOSED",
+        "entityType": "AiActionRun",
+        "entityId": "fe2d1e5b-096e-4c21-b8a4-3141e5c09864",
+        "reason": "AI-RUN-0006: Create CRM Lead \"erth — edrgthj\" (Est. ₹85,000)",
+        "createdAt": "2026-12-11T11:47:12.039Z"
+      },
+      {
+        "id": "7f86960b-7c82-4efb-81ee-4ba9323ea5ca",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_PROPOSED",
+        "entityType": "AiActionRun",
+        "entityId": "c27eae29-afe6-4262-9ff4-fe0aee117171",
+        "reason": "AI-RUN-0005: Create CRM Lead \"Bulk Syringe Offer — % off on + boxes\" (Est. ₹85,000)",
+        "createdAt": "2026-12-11T11:40:30.856Z"
+      },
+      {
+        "id": "b875a22a-0371-41bb-9424-53f31846ee44",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "ITEM_UPDATED",
+        "entityType": "Item",
+        "entityId": "00000000-0000-0000-0000-000000000031",
+        "reason": "SURG-GLV-NIT-M",
+        "createdAt": "2026-12-11T11:39:32.311Z"
+      },
+      {
+        "id": "24bf0120-9ce3-4c95-9559-fd4b0ca44486",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_EXECUTED",
+        "entityType": "AiActionRun",
+        "entityId": "4a1e7059-b9a2-4a28-a014-fafd66c29854",
+        "reason": "AI-RUN-0001 (HUMAN_EDITED) -> PO-2026-0004",
+        "createdAt": "2026-12-11T11:03:18.147Z"
+      },
+      {
+        "id": "06c204f4-4a1b-45ec-9d2f-3ff947acaa32",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "PO_CREATED",
+        "entityType": "PurchaseOrder",
+        "entityId": "0d55c492-9e52-4420-b1e0-f4f692d816d5",
+        "createdAt": "2026-12-11T11:03:18.143Z"
+      },
+      {
+        "id": "8e6057ba-aad8-4a4a-acee-56716a2d5870",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "QUOTE_APPROVED",
+        "entityType": "SupplierQuote",
+        "entityId": "a6326769-48ca-48d8-89f7-48e1e60c7939",
+        "createdAt": "2026-12-11T11:03:18.143Z"
+      },
+      {
+        "id": "03fac18c-6a22-47ba-b387-025474ffbbe4",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "QUOTE_CAPTURED",
+        "entityType": "SupplierQuote",
+        "entityId": "a6326769-48ca-48d8-89f7-48e1e60c7939",
+        "createdAt": "2026-12-11T11:03:18.141Z"
+      },
+      {
+        "id": "d4579bda-f189-495f-a3c9-5d3a6b59e8cf",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_EXECUTED",
+        "entityType": "AiActionRun",
+        "entityId": "da5898a2-338c-49b4-8889-b72b7c94eb8d",
+        "reason": "AI-RUN-0004 (DREAM_AI) -> PO-2026-0003",
+        "createdAt": "2026-12-11T11:03:04.798Z"
+      },
+      {
+        "id": "ee214104-ece8-465f-bda6-cc0f6d28d441",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "PO_CREATED",
+        "entityType": "PurchaseOrder",
+        "entityId": "07a7251d-fcfc-4068-8b54-8f61a23d2a05",
+        "createdAt": "2026-12-11T11:03:04.795Z"
+      },
+      {
+        "id": "504abca9-4ef6-4d81-8520-237e2ae8030d",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "QUOTE_APPROVED",
+        "entityType": "SupplierQuote",
+        "entityId": "65555875-84ab-4178-8dea-7224f5038468",
+        "createdAt": "2026-12-11T11:03:04.792Z"
+      },
+      {
+        "id": "86387792-e66b-4131-affc-fca24f451fbc",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "QUOTE_CAPTURED",
+        "entityType": "SupplierQuote",
+        "entityId": "65555875-84ab-4178-8dea-7224f5038468",
+        "createdAt": "2026-12-11T11:03:04.791Z"
+      },
+      {
+        "id": "f271f13c-1736-4019-aead-a7425381a5f8",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_PROPOSED",
+        "entityType": "AiActionRun",
+        "entityId": "da5898a2-338c-49b4-8889-b72b7c94eb8d",
+        "reason": "AI-RUN-0004: Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "createdAt": "2026-12-11T11:03:04.785Z"
+      },
+      {
+        "id": "a58e5e82-0f8c-4ac6-b823-7eeb3fbea9e3",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_PROPOSED",
+        "entityType": "AiActionRun",
+        "entityId": "86180314-6758-4e60-b010-743aff49eccb",
+        "reason": "AI-RUN-0003: Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "createdAt": "2026-12-11T11:03:02.057Z"
+      },
+      {
+        "id": "6182a040-97fb-457c-bbb0-9dbdf8e02dd2",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_PROPOSED",
+        "entityType": "AiActionRun",
+        "entityId": "ef78a09c-b462-4e77-9375-57a085493994",
+        "reason": "AI-RUN-0002: Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "createdAt": "2026-12-11T11:00:57.057Z"
+      },
+      {
+        "id": "12004ac7-e2a7-46dd-a5db-7eab8cd5b3c3",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "QUOTE_CAPTURED",
+        "entityType": "SupplierQuote",
+        "entityId": "8a5e1860-7aa0-4ab6-a98b-0c86118d8d91",
+        "createdAt": "2026-12-11T11:00:06.798Z"
+      },
+      {
+        "id": "9b335c9a-56be-4069-8c85-88dc4fd2bd5b",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "QUOTE_CAPTURED",
+        "entityType": "SupplierQuote",
+        "entityId": "11b2512a-5eb8-465c-a812-8638a73d82c1",
+        "createdAt": "2026-12-11T10:59:17.332Z"
+      },
+      {
+        "id": "d41b75a2-e370-4ba5-aa16-464a380463f7",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_HUMAN_EDITED",
+        "entityType": "AiActionRun",
+        "entityId": "4a1e7059-b9a2-4a28-a014-fafd66c29854",
+        "reason": "AI-RUN-0001",
+        "createdAt": "2026-12-11T10:59:06.443Z"
+      },
+      {
+        "id": "afeede55-852f-443c-a9f5-30d21aec310d",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "AI_ACTION_PROPOSED",
+        "entityType": "AiActionRun",
+        "entityId": "4a1e7059-b9a2-4a28-a014-fafd66c29854",
+        "reason": "AI-RUN-0001: Draft Purchase Order for 38 × IV Cannula 20G with Wings (Pack/50)",
+        "createdAt": "2026-12-11T10:58:47.787Z"
+      },
+      {
+        "id": "2ef22a88-8a4b-4cf3-b3bc-ed92981ddb95",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "TARGETS_UPDATED",
+        "entityType": "BusinessTarget",
+        "entityId": "00000000-0000-0000-0000-000000000001",
+        "reason": "Monthly rev target: 35000000 p, Margin target: 22%",
+        "createdAt": "2026-12-11T10:58:32.138Z"
+      },
+      {
+        "id": "1970f330-1630-48a6-bce4-1f01224fe66b",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "PAYMENT_RECORDED",
+        "entityType": "SupplierInvoice",
+        "entityId": "790d1e4b-aa29-4a31-b127-fc79d7f26f6c",
+        "reason": "NEFT-86228",
+        "createdAt": "2026-12-11T10:23:09.623Z"
+      },
+      {
+        "id": "b86659ec-37d7-4bc1-9f9c-19ab80658460",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "INVOICE_POSTED_MATCHED",
+        "entityType": "SupplierInvoice",
+        "entityId": "1cf3b611-afa2-48aa-9bea-129c817df0b2",
+        "createdAt": "2026-12-11T10:22:59.016Z"
+      },
+      {
+        "id": "16b984e1-b3f3-4ea5-9063-4334de4296d7",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "EXPENSE_POSTED",
+        "entityType": "OperatingExpense",
+        "entityId": "1febd1e3-9bc8-41dc-a31f-ced47716d23c",
+        "reason": "EXP-26-0002 (MUM-HQ)",
+        "createdAt": "2026-12-11T10:09:06.203Z"
+      },
+      {
+        "id": "0d3fbf08-76ae-43c2-aefa-80314f1c194d",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "POD_CONFIRMED",
+        "entityType": "DispatchChallan",
+        "entityId": "005b0c09-c0ee-4c40-b421-a58c704dc2b8",
+        "reason": "DC-26-0001",
+        "createdAt": "2026-12-11T10:08:31.985Z"
+      },
+      {
+        "id": "ad6508e5-2f61-49a4-99f2-b2d1387388d2",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "DISPATCH_CREATED",
+        "entityType": "DispatchChallan",
+        "entityId": "005b0c09-c0ee-4c40-b421-a58c704dc2b8",
+        "reason": "DC-26-0001 -> INV-26-0004",
+        "createdAt": "2026-12-11T10:08:19.958Z"
+      },
+      {
+        "id": "04a10498-25c1-4142-83ce-c226eef11072",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_STAGE_UPDATED",
+        "entityType": "CrmLeadDeal",
+        "entityId": "00000000-0000-0000-0000-000000000503",
+        "reason": "DEAL-26-003 moved to LOST",
+        "createdAt": "2026-12-11T10:03:27.454Z"
+      },
+      {
+        "id": "acfd3885-bd4a-4104-8b9c-7e678739f37e",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_STAGE_UPDATED",
+        "entityType": "CrmLeadDeal",
+        "entityId": "00000000-0000-0000-0000-000000000503",
+        "reason": "DEAL-26-003 moved to NEW",
+        "createdAt": "2026-12-11T10:03:21.196Z"
+      },
+      {
+        "id": "e3e0fbbd-a21a-4f72-a200-8a3a0a81841a",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_STAGE_UPDATED",
+        "entityType": "CrmLeadDeal",
+        "entityId": "00000000-0000-0000-0000-000000000503",
+        "reason": "DEAL-26-003 moved to QUALIFIED",
+        "createdAt": "2026-12-11T10:03:21.050Z"
+      },
+      {
+        "id": "5b932b01-8921-4d2c-8441-8a7c06db5041",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_STAGE_UPDATED",
+        "entityType": "CrmLeadDeal",
+        "entityId": "00000000-0000-0000-0000-000000000503",
+        "reason": "DEAL-26-003 moved to QUOTED",
+        "createdAt": "2026-12-11T10:03:20.448Z"
+      },
+      {
+        "id": "435c5ac4-03b3-453f-ad36-71c1364e541e",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_STAGE_UPDATED",
+        "entityType": "CrmLeadDeal",
+        "entityId": "00000000-0000-0000-0000-000000000503",
+        "reason": "DEAL-26-003 moved to NEGOTIATION",
+        "createdAt": "2026-12-11T10:03:19.409Z"
+      },
+      {
+        "id": "65bb0fe4-7476-423a-b5cf-d8f555c4afb7",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_STAGE_UPDATED",
+        "entityType": "CrmLeadDeal",
+        "entityId": "00000000-0000-0000-0000-000000000503",
+        "reason": "DEAL-26-003 moved to WON",
+        "createdAt": "2026-12-11T10:03:18.739Z"
+      },
+      {
+        "id": "2b42f1f2-7cc8-424c-893a-dab9809c2f48",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "IAM_USER_UPDATED",
+        "entityType": "User",
+        "entityId": "00000000-0000-0000-0000-000000000106",
+        "reason": "Updated powers for CA Suresh Mehta",
+        "createdAt": "2026-12-11T10:00:26.991Z"
+      },
+      {
+        "id": "574e4bb2-2930-429e-afb1-9ca60ad3a84f",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "IAM_USER_UPDATED",
+        "entityType": "User",
+        "entityId": "00000000-0000-0000-0000-000000000106",
+        "reason": "Updated powers for CA Suresh Mehta",
+        "createdAt": "2026-12-11T10:00:26.246Z"
+      },
+      {
+        "id": "b0cb2b00-7fed-43b1-852d-92f37c876afa",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "IAM_USER_UPDATED",
+        "entityType": "User",
+        "entityId": "00000000-0000-0000-0000-000000000106",
+        "reason": "Updated powers for CA Suresh Mehta",
+        "createdAt": "2026-12-11T09:59:52.758Z"
+      },
+      {
+        "id": "a4271376-c2a1-47d3-bf84-435d164af6b2",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "IAM_USER_UPDATED",
+        "entityType": "User",
+        "entityId": "00000000-0000-0000-0000-000000000106",
+        "reason": "Updated powers for CA Suresh Mehta",
+        "createdAt": "2026-12-11T09:59:51.874Z"
+      },
+      {
+        "id": "609617e9-1497-4fdd-8c1d-f6a18017424f",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "IAM_USER_UPDATED",
+        "entityType": "User",
+        "entityId": "00000000-0000-0000-0000-000000000106",
+        "reason": "Updated powers for CA Suresh Mehta",
+        "createdAt": "2026-12-11T09:59:51.073Z"
+      },
+      {
+        "id": "914a0f5b-af95-455f-990a-2335272da35a",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "IAM_USER_UPDATED",
+        "entityType": "User",
+        "entityId": "00000000-0000-0000-0000-000000000106",
+        "reason": "Updated powers for CA Suresh Mehta",
+        "createdAt": "2026-12-11T09:59:50.149Z"
+      },
+      {
+        "id": "1cf42ed4-a35b-4f9b-b6d2-6a85b5e8bd89",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "IAM_USER_UPDATED",
+        "entityType": "User",
+        "entityId": "00000000-0000-0000-0000-000000000106",
+        "reason": "Updated powers for CA Suresh Mehta",
+        "createdAt": "2026-12-11T09:59:46.682Z"
+      },
+      {
         "id": "cd729e3a-0aff-40fe-b3b1-1791dd67d54e",
         "actorId": "00000000-0000-0000-0000-000000000102",
         "action": "QUOTE_CAPTURED",
@@ -1222,12 +2057,16 @@
       }
     ],
     "counters": {
-      "po": 2,
+      "po": 4,
       "grn": 1,
-      "jv": 7,
+      "jv": 10,
       "inv": 4,
       "crm": 3,
-      "so": 1
+      "so": 1,
+      "exp": 2,
+      "pr": 0,
+      "dc": 1,
+      "ai": 6
     },
     "idempotencyEntries": []
   }

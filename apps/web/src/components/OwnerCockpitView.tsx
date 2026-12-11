@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {
   OwnerDashboardDto,
+  ProfitabilityReportDto,
   PurchaseOrderDto,
   StockValuationRowDto,
   SupplierInvoiceDto,
@@ -18,6 +19,7 @@ import { StatusStamp } from './StatusStamp';
 
 interface OwnerCockpitViewProps {
   dashboard: OwnerDashboardDto | null;
+  profitability?: ProfitabilityReportDto | null;
   purchaseOrders: PurchaseOrderDto[];
   valuation: StockValuationRowDto[];
   invoices: SupplierInvoiceDto[];
@@ -27,6 +29,7 @@ interface OwnerCockpitViewProps {
 
 export function OwnerCockpitView({
   dashboard,
+  profitability,
   purchaseOrders,
   valuation,
   invoices,
@@ -308,6 +311,97 @@ export function OwnerCockpitView({
           </section>
         </div>
       </div>
+
+      {profitability && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
+          <section className="erp-panel">
+            <div className="erp-panel-header">
+              <h2 className="erp-panel-title">
+                <TrendingUp size={15} strokeWidth={1.7} /> SKU Margin & Profitability
+              </h2>
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => onNavigate('sales')}>
+                Sales
+              </button>
+            </div>
+            <div className="erp-table-wrap">
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>SKU / Item</th>
+                    <th className="num">Qty</th>
+                    <th className="num">Revenue</th>
+                    <th className="num">Gross Profit</th>
+                    <th className="num">Margin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profitability.skuProfitability.map((r) => (
+                    <tr key={r.itemId}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{r.itemName}</div>
+                        <div className="muted mono" style={{ fontSize: '0.72rem' }}>{r.sku}</div>
+                      </td>
+                      <td className="num mono">{r.qtySold}</td>
+                      <td className="num mono">{formatInr(r.revenuePaise)}</td>
+                      <td className="num mono" style={{ color: 'var(--ok-tx)', fontWeight: 600 }}>
+                        {formatInr(r.grossProfitPaise)}
+                      </td>
+                      <td className="num mono">{r.marginPct.toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                  {profitability.skuProfitability.length === 0 && (
+                    <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 16 }}>Post a GST sale to view SKU margins.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="erp-panel">
+            <div className="erp-panel-header">
+              <h2 className="erp-panel-title">
+                <IndianRupee size={15} strokeWidth={1.7} /> Customer Margin & Operating Overhead
+              </h2>
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => onNavigate('expenses')}>
+                Expenses
+              </button>
+            </div>
+            <div className="erp-table-wrap">
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th className="num">Bills</th>
+                    <th className="num">Net Sales</th>
+                    <th className="num">Gross Profit</th>
+                    <th className="num">Margin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profitability.customerProfitability.map((c) => (
+                    <tr key={c.customerId}>
+                      <td style={{ fontWeight: 600 }}>{c.customerName}</td>
+                      <td className="num mono">{c.invoiceCount}</td>
+                      <td className="num mono">{formatInr(c.revenuePaise)}</td>
+                      <td className="num mono" style={{ color: 'var(--ok-tx)', fontWeight: 600 }}>
+                        {formatInr(c.grossProfitPaise)}
+                      </td>
+                      <td className="num mono">{c.marginPct.toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                  {profitability.customerProfitability.length === 0 && (
+                    <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 16 }}>No customer sales posted yet.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="erp-panel-body" style={{ borderTop: '1px solid var(--silver-line-soft)', display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+              <span className="muted">Total Operating Overheads (Rent, Power, Freight, etc.)</span>
+              <strong className="mono">{formatInr(profitability.totalOperatingExpensePaise)}</strong>
+            </div>
+          </section>
+        </div>
+      )}
     </>
   );
 }

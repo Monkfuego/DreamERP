@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Building2, CheckCircle2, KeyRound, Lock, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowRight, Building2, CheckCircle2, Lock, ShieldCheck, UserCheck } from 'lucide-react';
 import type { IamUserDto, UserRole } from '@dream-erp/api-contracts';
 
 export interface SessionUser {
@@ -85,7 +85,6 @@ export function LoginView({ users, apiConnected, onLogin }: LoginViewProps) {
 
   const [email, setEmail] = useState(operators[0]?.email ?? 'rajesh@apexmedsupply.in');
   const [pin, setPin] = useState('1234');
-  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   function handleSubmit(e: React.FormEvent) {
@@ -107,242 +106,204 @@ export function LoginView({ users, apiConnected, onLogin }: LoginViewProps) {
     <div
       style={{
         minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '1.5rem',
-        backgroundColor: '#f4f4f5',
+        width: '100%',
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))',
+        background: '#ffffff',
       }}
     >
+      {/* Left: Full-Height Enterprise Sign-In */}
       <div
         style={{
-          width: '100%',
-          maxWidth: '1040px',
-          minHeight: '620px',
+          padding: '2.25rem clamp(1.5rem, 5vw, 4rem)',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          borderRight: '1px solid #e4e4e7',
           background: '#ffffff',
-          borderRadius: '22px',
-          border: '1px solid #ebebed',
-          boxShadow: '0 20px 50px rgba(15, 23, 42, 0.08)',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-          overflow: 'hidden',
         }}
       >
-        {/* Left: Clean Sign-In Form */}
-        <div
-          style={{
-            padding: '2.5rem 2.75rem',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: '1.5rem',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-            <span className="erp-logo-badge" aria-hidden="true">D</span>
-            <span style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--ink-1)' }}>DreamERP</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <img
+              src="/dreamerp-logo.jpg"
+              alt="DreamERP"
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 10,
+                objectFit: 'cover',
+                border: '1px solid #e4e4e7',
+              }}
+            />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '1.08rem', color: '#18181b', lineHeight: 1.1 }}>
+                DreamERP
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#71717a' }}>
+                Business Operating System
+              </div>
+            </div>
+          </div>
+          <span
+            className="badge"
+            style={{
+              background: apiConnected ? '#ecfdf5' : '#fef2f2',
+              color: apiConnected ? '#065f46' : '#991b1b',
+              borderColor: apiConnected ? '#a7f3d0' : '#fecaca',
+            }}
+          >
+            {apiConnected ? 'Server Online' : 'Offline Mode'}
+          </span>
+        </div>
+
+        <div style={{ maxWidth: '400px', width: '100%', margin: '2rem auto' }}>
+          <div style={{ marginBottom: '1.5rem' }}>
+            <h1 style={{ margin: 0, fontSize: '1.55rem', fontWeight: 700, color: '#18181b', letterSpacing: '-0.02em' }}>
+              Staff Sign In
+            </h1>
+            <p style={{ margin: '0.35rem 0 0', fontSize: '0.88rem', color: '#52525b' }}>
+              Apex MedSupply Distributors Pvt Ltd · FY 2026–27
+            </p>
           </div>
 
-          <div style={{ maxWidth: '360px', width: '100%', margin: '0 auto' }}>
-            <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
-              <span
-                style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '12px',
-                  background: '#18181b',
-                  color: '#ffffff',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginBottom: '0.85rem',
-                  boxShadow: '0 6px 16px rgba(24, 24, 27, 0.18)',
-                }}
-              >
-                <KeyRound size={20} />
-              </span>
-              <h1 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 700, color: 'var(--ink-1)', letterSpacing: '-0.02em' }}>
-                Sign in to your workspace
-              </h1>
-              <p style={{ margin: '0.35rem 0 0', fontSize: '0.82rem', color: 'var(--ink-3)' }}>
-                Enter your staff credentials or select a role-locked account
-              </p>
+          {error && (
+            <div className="erp-banner erp-banner-err" style={{ marginBottom: '1rem' }}>
+              <span>{error}</span>
             </div>
+          )}
 
-            {!apiConnected && (
-              <div className="erp-banner erp-banner-err" role="alert" style={{ marginBottom: '1rem' }}>
-                <span>Business server is offline. Please start the local server.</span>
-              </div>
-            )}
-
-            {error && (
-              <div className="erp-banner erp-banner-err" role="alert" style={{ marginBottom: '1rem' }}>
-                <span>{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-              <div className="field">
-                <label htmlFor="login-email">Staff Email</label>
-                <input
-                  id="login-email"
-                  type="email"
-                  className="erp-input"
-                  style={{ padding: '0.58rem 0.75rem', borderRadius: '10px' }}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="login-pin">Staff PIN</label>
+          <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '1rem' }}>
+            <div className="field">
+              <label htmlFor="login-email">Work Email</label>
+              <input
+                id="login-email"
+                type="email"
+                className="erp-input"
+                autoFocus
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="login-pin">Staff PIN / Password</label>
+              <div style={{ position: 'relative' }}>
                 <input
                   id="login-pin"
                   type="password"
                   className="erp-input mono"
-                  style={{ padding: '0.58rem 0.75rem', borderRadius: '10px' }}
+                  required
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
-                  required
                 />
+                <Lock size={14} style={{ position: 'absolute', right: 12, top: 11, color: '#71717a' }} />
               </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: 'var(--ink-2)', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
-                  <span>Keep me signed in</span>
-                </label>
-                <span className="mono" style={{ color: 'var(--ink-3)' }}>Demo PIN: 1234</span>
-              </div>
-
-              <button
-                type="submit"
-                className="erp-btn erp-btn-primary"
-                style={{
-                  justifyContent: 'center',
-                  padding: '0.68rem 1rem',
-                  borderRadius: '999px',
-                  fontSize: '0.86rem',
-                  marginTop: '0.25rem',
-                }}
-              >
-                <span>Sign in</span>
-                <ArrowRight size={15} />
-              </button>
-            </form>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', margin: '1.15rem 0 0.85rem', color: 'var(--ink-3)', fontSize: '0.74rem' }}>
-              <span style={{ flex: 1, height: '1px', background: '#e4e4e7' }} />
-              <span>or quick staff sign-in</span>
-              <span style={{ flex: 1, height: '1px', background: '#e4e4e7' }} />
             </div>
+            <button type="submit" className="erp-btn erp-btn-primary" style={{ padding: '0.7rem 1rem', fontSize: '0.92rem' }}>
+              <span>Sign In to Workspace</span>
+              <ArrowRight size={15} />
+            </button>
+          </form>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.45rem' }}>
-              {operators.map((op) => (
-                <button
-                  key={op.id}
-                  type="button"
-                  className="erp-btn"
-                  style={{
-                    justifyContent: 'space-between',
-                    padding: '0.45rem 0.6rem',
-                    borderRadius: '10px',
-                    textAlign: 'left',
-                    fontSize: '0.75rem',
-                  }}
-                  onClick={() => onLogin(op)}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
-                    <UserCheck size={13} color="#2563eb" style={{ flexShrink: 0 }} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      <strong style={{ display: 'block', fontSize: '0.75rem' }}>{op.fullName}</strong>
-                      <span style={{ fontSize: '0.66rem', color: 'var(--ink-3)' }}>{ROLE_LABELS[op.role]}</span>
-                    </span>
-                  </span>
-                  <Lock size={11} color="var(--ink-3)" style={{ flexShrink: 0 }} />
-                </button>
+          {/* Quick Role Switcher for Demo / Staff */}
+          <div style={{ marginTop: '1.75rem', paddingTop: '1.25rem', borderTop: '1px solid #e4e4e7' }}>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#71717a', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.65rem' }}>
+              Quick Staff Account Select (PIN: 1234)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem' }}>
+              {operators.map((op) => {
+                const selected = op.email.toLowerCase() === email.toLowerCase();
+                return (
+                  <button
+                    key={op.id}
+                    type="button"
+                    onClick={() => {
+                      setEmail(op.email);
+                      setPin('1234');
+                      setError(null);
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      padding: '0.55rem 0.7rem',
+                      borderRadius: 10,
+                      border: selected ? '1.5px solid #18181b' : '1px solid #e4e4e7',
+                      background: selected ? '#f4f4f5' : '#ffffff',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#18181b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {op.fullName}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#52525b' }}>
+                      {ROLE_LABELS[op.role]}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', color: '#71717a', flexWrap: 'wrap', gap: 8 }}>
+          <span>Role-locked session · Press Enter to Sign In</span>
+          <span className="mono">GSTIN: 27AABCA1234F1Z5</span>
+        </div>
+      </div>
+
+      {/* Right: Clean Architectural Operational Overview */}
+      <div
+        style={{
+          padding: '2.5rem clamp(1.5rem, 5vw, 4rem)',
+          backgroundColor: '#f8fafc',
+          backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
+          backgroundSize: '24px 24px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: '1.5rem',
+        }}
+      >
+        <div style={{ maxWidth: '520px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <Building2 size={20} color="#18181b" />
+            <span style={{ fontWeight: 700, fontSize: '0.92rem', color: '#18181b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Active Organization Profile
+            </span>
+          </div>
+
+          <div className="erp-panel" style={{ padding: '1.25rem 1.4rem' }}>
+            <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#18181b' }}>
+              Apex MedSupply Distributors Pvt Ltd
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#52525b', marginTop: 4 }}>
+              MIDC Cross Rd B, Andheri East, Mumbai 400093 · Branches: MUM-HQ, PUN-WH
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '1rem', paddingTop: '0.9rem', borderTop: '1px solid #e4e4e7' }}>
+              {[
+                ['GST Billing (Rule 46)', 'F2 Fast Picker, HSN & e-Way Bill'],
+                ['Inventory & FEFO', 'Batch expiry & landed cost'],
+                ['Double-Entry Ledger', 'P&L, Balance Sheet & TallyPrime 7.0'],
+                ['Role-Scoped Access', 'Approval limits & audit log'],
+              ].map(([title, sub]) => (
+                <div key={title} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                  <CheckCircle2 size={15} color="#059669" style={{ marginTop: 2, flexShrink: 0 }} />
+                  <div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#18181b' }}>{title}</div>
+                    <div style={{ fontSize: '0.74rem', color: '#52525b' }}>{sub}</div>
+                  </div>
+                </div>
               ))}
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', color: 'var(--ink-3)' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              <Building2 size={13} />
-              Apex MedSupply Distributors Pvt Ltd
-            </span>
-            <span className="mono">GSTIN 27AABCA1234F1Z5</span>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', fontSize: '0.8rem', color: '#52525b' }}>
+            <ShieldCheck size={16} color="#18181b" />
+            <span>Every financial entry is balanced, timestamped, and linked to an authorized staff account.</span>
           </div>
-        </div>
-
-        {/* Right: Corporate Branded Showcase Panel (Theme-Matched) */}
-        <div
-          style={{
-            background: 'linear-gradient(155deg, #18181b 0%, #27272a 55%, #0f172a 100%)',
-            color: '#ffffff',
-            padding: '2.5rem',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            position: 'relative',
-            overflow: 'hidden',
-          }}
-        >
-          <div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.28rem 0.65rem', borderRadius: '999px', background: 'rgba(255,255,255,0.1)', fontSize: '0.72rem', fontWeight: 600, marginBottom: '1.1rem' }}>
-              <ShieldCheck size={13} color="#34d399" />
-              <span>Indian GST &amp; Distribution Suite · FY 2026–27</span>
-            </div>
-            <h2 style={{ margin: 0, fontSize: '1.55rem', fontWeight: 700, lineHeight: 1.25, letterSpacing: '-0.02em' }}>
-              Run billing, stock, and GST compliance from one desk
-            </h2>
-            <p style={{ margin: '0.65rem 0 0', fontSize: '0.84rem', color: '#a1a1aa', lineHeight: 1.55 }}>
-              Role-locked access for owners, billers, storekeepers, and your CA — with double-entry books and Tally XML export.
-            </p>
-          </div>
-
-          {/* Preview Bento Card inside Showcase */}
-          <div
-            style={{
-              background: '#ffffff',
-              color: '#18181b',
-              borderRadius: '16px',
-              padding: '1.25rem',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.3)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.85rem',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#52525b' }}>LIVE WORKSPACE SNAPSHOT</span>
-              <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#059669', background: '#dcfce7', padding: '0.15rem 0.5rem', borderRadius: '6px' }}>
-                Balanced Books
-              </span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-              <div style={{ padding: '0.75rem', background: '#f4f4f5', borderRadius: '10px' }}>
-                <div style={{ fontSize: '0.7rem', color: '#71717a' }}>GST Billing</div>
-                <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: '0.15rem' }}>CGST / IGST</div>
-                <div style={{ fontSize: '0.68rem', color: '#059669', marginTop: '0.15rem' }}>Auto State Split</div>
-              </div>
-              <div style={{ padding: '0.75rem', background: '#f4f4f5', borderRadius: '10px' }}>
-                <div style={{ fontSize: '0.7rem', color: '#71717a' }}>Inventory FEFO</div>
-                <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: '0.15rem' }}>Batch &amp; Expiry</div>
-                <div style={{ fontSize: '0.68rem', color: '#d97706', marginTop: '0.15rem' }}>90-Day Alerts</div>
-              </div>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.76rem', color: '#3f3f46' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <CheckCircle2 size={14} color="#059669" />
-                <span>Keyboard-first billing (`Alt+N`, `Ctrl+K`, `Ctrl+S`)</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <CheckCircle2 size={14} color="#059669" />
-                <span>Credit Notes, P&amp;L, Balance Sheet &amp; TallyPrime XML</span>
-              </div>
-            </div>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', fontSize: '0.8rem', color: '#52525b' }}>
+            <UserCheck size={16} color="#18181b" />
+            <span>Select any staff profile on the left to preview role-specific permissions.</span>
           </div>
         </div>
       </div>

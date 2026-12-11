@@ -295,6 +295,86 @@ export function HomeServicesView({
         </section>
       )}
 
+      {/* Sales Figures & Top Products */}
+      {salesInvoices.length > 0 && (() => {
+        const active = salesInvoices.filter((s) => s.status !== 'CANCELLED');
+        const totalSales = active.reduce((a, s) => a + Number(s.totalPaise) / 100, 0);
+        const byStatus = {
+          PAID: active.filter((s) => s.paymentStatus === 'PAID').reduce((a, s) => a + Number(s.totalPaise) / 100, 0),
+          PARTIAL: active.filter((s) => s.paymentStatus === 'PARTIAL').reduce((a, s) => a + Number(s.totalPaise) / 100, 0),
+          UNPAID: active.filter((s) => s.paymentStatus === 'UNPAID').reduce((a, s) => a + Number(s.totalPaise) / 100, 0),
+        };
+        const skuTotals = new Map<string, { name: string; qty: number; rev: number }>();
+        for (const inv of active) {
+          for (const ln of inv.lines) {
+            const cur = skuTotals.get(ln.itemId) ?? { name: ln.itemName, qty: 0, rev: 0 };
+            cur.qty += ln.qty;
+            cur.rev += Number(ln.lineTotalPaise) / 100;
+            skuTotals.set(ln.itemId, cur);
+          }
+        }
+        const topSkus = Array.from(skuTotals.values()).sort((a, b) => b.rev - a.rev).slice(0, 4);
+        const maxSkuRev = Math.max(1, ...topSkus.map((s) => s.rev));
+        return (
+          <section className="bento-overview-card" aria-label="Sales Summary">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem', flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--ink-1)' }}>
+                  Sales Summary — ₹{totalSales.toLocaleString('en-IN', { maximumFractionDigits: 0 })} across {active.length} Bills
+                </div>
+                <div className="muted" style={{ fontSize: '0.76rem' }}>
+                  Top selling products and how much payment has been collected vs pending credit
+                </div>
+              </div>
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => onNavigate('analytics')}>
+                Full Forecast & Targets
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.35rem', alignItems: 'start' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-2)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  Top Selling Products
+                </div>
+                {topSkus.map((s) => (
+                  <div key={s.name} style={{ fontSize: '0.8rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3, gap: 8 }}>
+                      <span style={{ fontWeight: 600 }}>{s.name} <span className="muted">({s.qty} sold)</span></span>
+                      <strong className="mono">₹{s.rev.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong>
+                    </div>
+                    <div style={{ height: 7, background: '#f4f4f5', borderRadius: 99, overflow: 'hidden' }}>
+                      <div style={{ width: `${Math.round((s.rev / maxSkuRev) * 100)}%`, height: '100%', background: '#2563eb' }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-2)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  Payment Collection Status
+                </div>
+                {([
+                  ['Collected (Paid)', byStatus.PAID, '#10b981'],
+                  ['Partially Paid', byStatus.PARTIAL, '#f59e0b'],
+                  ['Pending Credit', byStatus.UNPAID, '#2563eb'],
+                ] as const).map(([label, amt, color]) => {
+                  const pct = totalSales > 0 ? Math.round((amt / totalSales) * 100) : 0;
+                  return (
+                    <div key={label} style={{ fontSize: '0.8rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                        <span>{label} <span className="muted">({pct}%)</span></span>
+                        <strong className="mono">₹{amt.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong>
+                      </div>
+                      <div style={{ height: 7, background: '#f4f4f5', borderRadius: 99, overflow: 'hidden' }}>
+                        <div style={{ width: `${pct}%`, height: '100%', background: color }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Quick Services Bento Card */}
       <section className="bento-overview-card" aria-label="Quick Services">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>

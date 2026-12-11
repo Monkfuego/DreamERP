@@ -1,17 +1,24 @@
 import type {
   AccountingReportsDto,
+  AiActionRunDto,
+  AiActionStatsDto,
   AiInsightDto,
   AiQueryResponseDto,
   AllocateLandedCostRequest,
   AuditLogDto,
   BatchLotDto,
   BranchDto,
+  BusinessTargetDto,
   CreateCrmLeadDealRequest,
+  CreateDispatchChallanRequest,
   CreateGrnRequest,
   CreateIamUserRequest,
   CreateInvoiceRequest,
   CreateManualJournalRequest,
+  CreateOperatingExpenseRequest,
+  CreatePinboardNoteRequest,
   CreatePoFromQuoteRequest,
+  CreatePurchaseReturnRequest,
   CreateQuoteRequest,
   CreateSalesInvoiceRequest,
   CreateSalesQuoteOrderRequest,
@@ -19,17 +26,25 @@ import type {
   CreditNoteRequest,
   CrmLeadDealDto,
   CustomerDto,
+  CustomerItemPriceHistoryDto,
+  DispatchChallanDto,
   DocumentExtractionRequest,
   DocumentExtractionResultDto,
   ErpPolicySettingsDto,
+  ForecastAnalyticsDto,
   GoodsReceiptDto,
   GstSummaryDto,
   IamUserDto,
   ItemDto,
   JournalEntryDto,
   LandedCostAllocationDto,
+  NotificationItemDto,
+  OperatingExpenseDto,
   OwnerDashboardDto,
+  PinboardNoteDto,
+  ProfitabilityReportDto,
   PurchaseOrderDto,
+  PurchaseReturnDto,
   QuickStockMovementRequest,
   RecordPaymentRequest,
   SalesInvoiceDto,
@@ -42,10 +57,12 @@ import type {
   SyncBatchResponse,
   SyncMutation,
   TransferStockRequest,
+  UnifiedOpsItemDto,
   UpdateCrmLeadDealStageRequest,
   UpdateCustomerRequest,
   UpdateIamUserRequest,
   UpdateItemRequest,
+  UpdatePinboardNoteRequest,
   UpdateSalesInvoiceRequest,
   UpdateSupplierRequest,
   UserRole,
@@ -421,6 +438,16 @@ export class ErpApiClient {
     });
   }
 
+  updateCrmLead(
+    id: string,
+    patch: Partial<CreateCrmLeadDealRequest> & { stage?: CrmLeadDealDto['stage'] },
+  ) {
+    return this.request<CrmLeadDealDto>(`/crm/leads/${id}`, {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    });
+  }
+
   convertCrmLead(id: string) {
     return this.request<{ lead: CrmLeadDealDto; customer: CustomerDto }>(`/crm/leads/${id}/convert`, {
       method: 'POST',
@@ -449,6 +476,16 @@ export class ErpApiClient {
     return this.request<SalesQuoteOrderDto>(`/crm/quotes-orders/${id}/confirm`, {
       method: 'POST',
       body: JSON.stringify({}),
+    });
+  }
+
+  updateSalesQuoteOrder(
+    id: string,
+    patch: { validUntil?: string; deliveryDate?: string; notes?: string },
+  ) {
+    return this.request<SalesQuoteOrderDto>(`/crm/quotes-orders/${id}`, {
+      method: 'POST',
+      body: JSON.stringify(patch),
     });
   }
 
@@ -481,6 +518,142 @@ export class ErpApiClient {
     return this.request<ErpPolicySettingsDto>('/ai/policy', {
       method: 'POST',
       body: JSON.stringify(patch),
+    });
+  }
+
+  getUnifiedOpsDesk() {
+    return this.request<UnifiedOpsItemDto[]>('/ops/desk');
+  }
+
+  listOperatingExpenses() {
+    return this.request<OperatingExpenseDto[]>('/ops/expenses');
+  }
+
+  createOperatingExpense(data: CreateOperatingExpenseRequest) {
+    return this.request<OperatingExpenseDto>('/ops/expenses', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  updateOperatingExpense(id: string, patch: Partial<CreateOperatingExpenseRequest>) {
+    return this.request<OperatingExpenseDto>(`/ops/expenses/${id}`, {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  listPurchaseReturns() {
+    return this.request<PurchaseReturnDto[]>('/ops/purchase-returns');
+  }
+
+  createPurchaseReturn(data: CreatePurchaseReturnRequest) {
+    return this.request<PurchaseReturnDto>('/ops/purchase-returns', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  listDispatchChallans() {
+    return this.request<DispatchChallanDto[]>('/ops/dispatch');
+  }
+
+  createDispatchChallan(data: CreateDispatchChallanRequest) {
+    return this.request<DispatchChallanDto>('/ops/dispatch', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  markChallanDelivered(id: string, podNotes?: string) {
+    return this.request<DispatchChallanDto>(`/ops/dispatch/${id}/deliver`, {
+      method: 'POST',
+      body: JSON.stringify({ podNotes }),
+    });
+  }
+
+  getProfitabilityReport() {
+    return this.request<ProfitabilityReportDto>('/ops/profitability');
+  }
+
+  getForecastAnalytics() {
+    return this.request<ForecastAnalyticsDto>('/ops/forecast');
+  }
+
+  updateBusinessTargets(patch: Partial<BusinessTargetDto>) {
+    return this.request<BusinessTargetDto>('/ops/targets', {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  listAiRuns() {
+    return this.request<AiActionRunDto[]>('/ai/runs');
+  }
+
+  getAiRunStats() {
+    return this.request<AiActionStatsDto>('/ai/runs/stats');
+  }
+
+  proposeAiAction(prompt: string, autoExecute = false) {
+    return this.request<AiActionRunDto>('/ai/runs/propose', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, autoExecute }),
+    });
+  }
+
+  editAiRun(id: string, payload: Record<string, string | number>) {
+    return this.request<AiActionRunDto>(`/ai/runs/${id}/edit`, {
+      method: 'POST',
+      body: JSON.stringify({ payload }),
+    });
+  }
+
+  executeAiRun(id: string) {
+    return this.request<AiActionRunDto>(`/ai/runs/${id}/execute`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  rejectAiRun(id: string) {
+    return this.request<AiActionRunDto>(`/ai/runs/${id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  listNotifications() {
+    return this.request<NotificationItemDto[]>('/ai/notifications');
+  }
+
+  getCustomerItemPriceHistory(customerId: string, itemId: string) {
+    return this.request<CustomerItemPriceHistoryDto>(
+      `/sales/price-history?customerId=${encodeURIComponent(customerId)}&itemId=${encodeURIComponent(itemId)}`,
+    );
+  }
+
+  listPinboardNotes() {
+    return this.request<PinboardNoteDto[]>('/ops/pinboard');
+  }
+
+  createPinboardNote(data: CreatePinboardNoteRequest) {
+    return this.request<PinboardNoteDto>('/ops/pinboard', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  updatePinboardNote(id: string, patch: UpdatePinboardNoteRequest) {
+    return this.request<PinboardNoteDto>(`/ops/pinboard/${id}`, {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  deletePinboardNote(id: string) {
+    return this.request<{ deleted: boolean }>(`/ops/pinboard/${id}`, {
+      method: 'DELETE',
     });
   }
 }

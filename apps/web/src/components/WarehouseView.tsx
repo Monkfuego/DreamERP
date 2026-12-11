@@ -115,6 +115,8 @@ export function WarehouseView({
   const [eiMrpRs, setEiMrpRs] = useState('0');
   const [eiTally, setEiTally] = useState('');
   const [eiTrackBatch, setEiTrackBatch] = useState(true);
+  const [eiImages, setEiImages] = useState<string[]>([]);
+  const [eiNewImageUrl, setEiNewImageUrl] = useState('');
   const [deletingItem, setDeletingItem] = useState<ItemDto | null>(null);
   const [stockSearch, setStockSearch] = useState('');
 
@@ -656,11 +658,27 @@ export function WarehouseView({
                         setEiMrpRs(it.mrpPaise ? (Number(it.mrpPaise) / 100).toFixed(2) : '0.00');
                         setEiTally(it.tallyName ?? it.name);
                         setEiTrackBatch(it.trackBatch);
+                        setEiImages(it.imageUrls ?? []);
+                        setEiNewImageUrl('');
                       };
                       return (
                         <tr key={it.id} className="clickable" onClick={openEdit}>
                           <td className="mono">{it.sku}</td>
-                          <td style={{ fontWeight: 600 }}>{it.name}</td>
+                          <td style={{ fontWeight: 600 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              {it.imageUrls && it.imageUrls[0] && (
+                                <img
+                                  src={it.imageUrls[0]}
+                                  alt={it.name}
+                                  style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border-silver)' }}
+                                />
+                              )}
+                              <span>{it.name}</span>
+                              {it.imageUrls && it.imageUrls.length > 0 && (
+                                <span className="badge" style={{ fontSize: '0.68rem' }}>{it.imageUrls.length} img</span>
+                              )}
+                            </div>
+                          </td>
                           <td className="mono">{it.hsnCode ?? '—'}</td>
                           <td className="mono">{it.baseUnit}</td>
                           <td className="num">{(it.gstRateBps / 100).toFixed(0)}%</td>
@@ -798,6 +816,7 @@ export function WarehouseView({
                       mrpPaise: paiseFromRupeesInput(eiMrpRs),
                       tallyName: eiTally.trim() || undefined,
                       trackBatch: eiTrackBatch,
+                      imageUrls: eiImages.slice(0, 3),
                     });
                     setEditingItem(null);
                   }}
@@ -849,6 +868,71 @@ export function WarehouseView({
                       <input type="checkbox" checked={eiTrackBatch} onChange={(e) => setEiTrackBatch(e.target.checked)} />
                       <span>Track Batch &amp; Expiry</span>
                     </label>
+                    <div className="field" style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--border-silver)', paddingTop: '0.65rem' }}>
+                      <label>Product Images (up to 3)</label>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input
+                          className="erp-input"
+                          style={{ flex: '1 1 200px' }}
+                          placeholder="Paste image URL or upload file..."
+                          value={eiNewImageUrl}
+                          onChange={(e) => setEiNewImageUrl(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="erp-btn erp-btn-sm"
+                          disabled={eiImages.length >= 3 || !eiNewImageUrl.trim()}
+                          onClick={() => {
+                            if (!eiNewImageUrl.trim()) return;
+                            setEiImages((prev) => [...prev, eiNewImageUrl.trim()].slice(0, 3));
+                            setEiNewImageUrl('');
+                          }}
+                        >
+                          + Add URL
+                        </button>
+                        <label className="erp-btn erp-btn-sm" style={{ cursor: eiImages.length >= 3 ? 'not-allowed' : 'pointer' }}>
+                          Upload File
+                          <input
+                            type="file"
+                            accept="image/*"
+                            style={{ display: 'none' }}
+                            disabled={eiImages.length >= 3}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                if (typeof reader.result === 'string') {
+                                  setEiImages((prev) => [...prev, reader.result as string].slice(0, 3));
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {eiImages.length > 0 && (
+                        <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
+                          {eiImages.map((src, idx) => (
+                            <div key={idx} style={{ position: 'relative' }}>
+                              <img
+                                src={src}
+                                alt={`Product ${idx + 1}`}
+                                style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-silver)' }}
+                              />
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn-sm"
+                                style={{ position: 'absolute', top: -6, right: -6, padding: '1px 5px', borderRadius: 99, fontSize: 10 }}
+                                onClick={() => setEiImages((prev) => prev.filter((_, i) => i !== idx))}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="erp-modal-footer">
                     <button type="button" className="erp-btn" onClick={() => setEditingItem(null)}>Cancel</button>

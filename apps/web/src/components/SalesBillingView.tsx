@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { Edit2, Eye, LayoutTemplate, Plus, Printer, Receipt, Trash2, Users } from 'lucide-react';
+import { Edit2, Eye, LayoutTemplate, Plus, Printer, Receipt, Search, Trash2, Users, X } from 'lucide-react';
 import type {
   BranchDto,
   CreateSalesInvoiceRequest,
   CreditNoteDto,
   CreditNoteRequest,
   CustomerDto,
+  CustomerItemPriceHistoryDto,
   ItemDto,
   SalesInvoiceDto,
   StockValuationRowDto,
   UpdateCustomerRequest,
   UpdateSalesInvoiceRequest,
 } from '@dream-erp/api-contracts';
-import { formatInr, paiseFromRupeesInput } from '../api/erpClient';
+import { formatInr, paiseFromRupeesInput, type ErpApiClient } from '../api/erpClient';
 import { StatusStamp } from './StatusStamp';
 
 interface SalesBillingViewProps {
+  api?: ErpApiClient;
   initialSubTab?: 'new-bill' | 'register' | 'customers' | 'print-layout';
   focusInvoiceId?: string | null;
   onClearFocusInvoice?: () => void;
@@ -140,6 +142,7 @@ function inrToWords(paiseStr: string | bigint): string {
 }
 
 export function SalesBillingView({
+  api,
   initialSubTab,
   focusInvoiceId,
   onClearFocusInvoice,
@@ -223,6 +226,35 @@ export function SalesBillingView({
   const [regSearch, setRegSearch] = useState('');
   const [regStatus, setRegStatus] = useState<'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'CANCELLED'>('ALL');
   const [statementCust, setStatementCust] = useState<CustomerDto | null>(null);
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerIndex, setPickerIndex] = useState(0);
+  const [priceHistory, setPriceHistory] = useState<CustomerItemPriceHistoryDto | null>(null);
+
+  useEffect(() => {
+    const cid = customerId || customers[0]?.id;
+    const iid = selectedItemId || items[0]?.id;
+    if (!api || !cid || !iid) return;
+    api.getCustomerItemPriceHistory(cid, iid).then(setPriceHistory).catch(() => setPriceHistory(null));
+  }, [api, customerId, selectedItemId, customers, items]);
+
+  useEffect(() => {
+    if (subTab !== 'new-bill') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        setPickerQuery('');
+        setPickerIndex(0);
+        setPickerOpen(true);
+      } else if (e.key === 'Escape' && pickerOpen) {
+        e.preventDefault();
+        setPickerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [subTab, pickerOpen]);
 
   const isInterStateGstin = (gstin?: string) => {
     const clean = (gstin ?? '').trim();
@@ -414,36 +446,68 @@ export function SalesBillingView({
           </div>
         </div>
 
-        <div className="erp-table-wrap">
-          <table className="erp-table" style={{ border: '1px solid #e2e8f0' }}>
-          <thead>
-            <tr>
-              <th>Item</th>
-              {template.showHsn && <th>HSN</th>}
-              <th className="num">Qty</th>
-              <th className="num">Rate</th>
-              {template.showDiscount && <th className="num">Disc</th>}
-              <th className="num">GST</th>
-              <th className="num">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {inv.lines.map((l) => (
-              <tr key={l.id}>
-                <td>{l.itemName}</td>
-                {template.showHsn && <td className="mono">{l.hsnCode ?? '—'}</td>}
-                <td className="num">{l.qty}</td>
-                <td className="num">{formatInr(l.unitPricePaise)}</td>
-                {template.showDiscount && <td className="num">{(l.discountBps / 100).toFixed(0)}%</td>}
-                <td className="num">{formatInr(l.gstPaise)}</td>
-                <td className="num" style={{ fontWeight: 700 }}>{formatInr(l.lineTotalPaise)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div>
+          <table className="erp-print-table">
+            <thead>
+              {isThermal ? (
+                <tr>
+                  <th style={{ width: '44%' }}>Item</th>
+                  <th className="num" style={{ width: '14%' }}>Qty</th>
+                  <th className="num" style={{ width: '20%' }}>Rate</th>
+                  <th className="num" style={{ width: '22%' }}>Amt</th>
+                </tr>
+              ) : (
+                <tr>
+                  <th style={{ width: '6%' }}>#</th>
+                  <th style={{ width: '34%' }}>Item &amp; HSN</th>
+                  <th className="num" style={{ width: '9%' }}>Qty</th>
+                  <th className="num" style={{ width: '14%' }}>Rate</th>
+                  {template.showDiscount && <th className="num" style={{ width: '9%' }}>Disc</th>}
+                  <th className="num" style={{ width: '13%' }}>GST</th>
+                  <th className="num" style={{ width: '15%' }}>Amount</th>
+                </tr>
+              )}
+            </thead>
+            <tbody>
+              {inv.lines.map((l, idx) =>
+                isThermal ? (
+                  <tr key={l.id}>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{l.itemName}</div>
+                      {template.showHsn && (
+                        <div className="mono" style={{ fontSize: '0.64rem', color: '#64748b' }}>
+                          HSN {l.hsnCode ?? '—'} · {(l.gstRateBps / 100).toFixed(0)}% GST
+                        </div>
+                      )}
+                    </td>
+                    <td className="num">{l.qty}</td>
+                    <td className="num">{formatInr(l.unitPricePaise)}</td>
+                    <td className="num" style={{ fontWeight: 700 }}>{formatInr(l.lineTotalPaise)}</td>
+                  </tr>
+                ) : (
+                  <tr key={l.id}>
+                    <td className="mono">{idx + 1}</td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{l.itemName}</div>
+                      {template.showHsn && (
+                        <div className="mono" style={{ fontSize: '0.66rem', color: '#64748b' }}>
+                          HSN: {l.hsnCode ?? '—'} · GST {(l.gstRateBps / 100).toFixed(0)}%
+                        </div>
+                      )}
+                    </td>
+                    <td className="num">{l.qty}</td>
+                    <td className="num">{formatInr(l.unitPricePaise)}</td>
+                    {template.showDiscount && <td className="num">{(l.discountBps / 100).toFixed(0)}%</td>}
+                    <td className="num">{formatInr(l.gstPaise)}</td>
+                    <td className="num" style={{ fontWeight: 700 }}>{formatInr(l.lineTotalPaise)}</td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
         </div>
 
-        <div style={{ marginTop: '0.65rem', padding: '0.45rem 0.65rem', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '0.72rem' }}>
+        <div style={{ marginTop: '0.65rem', padding: '0.45rem 0.65rem', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '0.72rem' }}>
           <strong>Amount in Words:</strong> {inrToWords(inv.totalPaise)}
         </div>
 
@@ -452,7 +516,7 @@ export function SalesBillingView({
             <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569', marginBottom: '0.25rem' }}>
               HSN-wise Tax Summary
             </div>
-            <table className="erp-table" style={{ border: '1px solid #e2e8f0', fontSize: '0.7rem' }}>
+            <table className="erp-print-table" style={{ fontSize: '0.7rem' }}>
               <thead>
                 <tr>
                   <th>HSN</th>
@@ -755,13 +819,27 @@ export function SalesBillingView({
             <div style={{ padding: '0.85rem', background: 'var(--bg-app)', border: '1px solid var(--border-silver)', borderRadius: '6px' }}>
               <div className="form-grid" style={{ alignItems: 'end' }}>
                 <div className="field">
-                  <label htmlFor="sb-item">
-                    Item (Stock:{' '}
-                    <strong className="mono" style={{ color: stockOnHand > 0 ? 'var(--ok-tx)' : 'var(--err-tx)' }}>
-                      {stockOnHand} {selectedItem?.baseUnit ?? ''}
-                    </strong>
-                    )
-                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label htmlFor="sb-item">
+                      Item (Stock:{' '}
+                      <strong className="mono" style={{ color: stockOnHand > 0 ? 'var(--ok-tx)' : 'var(--err-tx)' }}>
+                        {stockOnHand} {selectedItem?.baseUnit ?? ''}
+                      </strong>
+                      )
+                    </label>
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn-sm"
+                      style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                      onClick={() => {
+                        setPickerQuery('');
+                        setPickerIndex(0);
+                        setPickerOpen(true);
+                      }}
+                    >
+                      <Search size={12} /> Pick Item (F2)
+                    </button>
+                  </div>
                   <select
                     ref={itemRef}
                     id="sb-item"
@@ -808,6 +886,26 @@ export function SalesBillingView({
                   </button>
                 </div>
               </div>
+              {priceHistory?.lastInvoiceNumber && (
+                <div style={{ marginTop: '0.55rem', fontSize: '0.78rem', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span>
+                    Last sold to <strong>{priceHistory.customerName}</strong> on <span className="mono">{priceHistory.lastSoldDate}</span> ({priceHistory.lastInvoiceNumber}):{' '}
+                    <strong className="mono" style={{ color: '#1d4ed8' }}>{formatInr(priceHistory.lastRatePaise || '0')}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn-sm"
+                    style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                    onClick={() => {
+                      if (priceHistory.lastRatePaise) {
+                        setRateRs((Number(priceHistory.lastRatePaise) / 100).toFixed(2));
+                      }
+                    }}
+                  >
+                    Use Last Rate
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="erp-table-wrap" style={{ border: '1px solid var(--border-silver)', borderRadius: '6px' }}>
@@ -928,6 +1026,59 @@ export function SalesBillingView({
               </button>
             </div>
           </div>
+          {(() => {
+            const activeInvs = salesInvoices.filter((s) => s.status !== 'CANCELLED');
+            const byCust = new Map<string, { name: string; total: number }>();
+            let paid = 0;
+            let unpaid = 0;
+            for (const inv of activeInvs) {
+              const t = Number(inv.totalPaise) / 100;
+              const p = Number(inv.paidPaise || '0') / 100;
+              paid += p;
+              unpaid += Math.max(0, t - p);
+              const cur = byCust.get(inv.customerId) ?? { name: inv.customerName, total: 0 };
+              cur.total += t;
+              byCust.set(inv.customerId, cur);
+            }
+            const topCusts = Array.from(byCust.values()).sort((a, b) => b.total - a.total).slice(0, 4);
+            const maxCust = Math.max(1, ...topCusts.map((c) => c.total));
+            if (activeInvs.length === 0) return null;
+            return (
+              <div style={{ padding: '0.85rem 1.1rem', borderBottom: '1px solid var(--border-silver)', background: '#fafafa', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-2)', marginBottom: 6 }}>
+                    Top Customers by Billed Value
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {topCusts.map((c) => (
+                      <div key={c.name} style={{ fontSize: '0.76rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                          <span>{c.name}</span>
+                          <strong className="mono">₹{c.total.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong>
+                        </div>
+                        <div style={{ height: 6, background: '#e4e4e7', borderRadius: 99, overflow: 'hidden' }}>
+                          <div style={{ width: `${Math.round((c.total / maxCust) * 100)}%`, height: '100%', background: '#2563eb' }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-2)', marginBottom: 6 }}>
+                    Sales Collection Ratio
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: 6 }}>
+                    <span>Collected: <strong className="mono" style={{ color: '#047857' }}>₹{paid.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong></span>
+                    <span>Pending: <strong className="mono" style={{ color: '#b45309' }}>₹{unpaid.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong></span>
+                  </div>
+                  <div style={{ height: 10, background: '#fde68a', borderRadius: 99, overflow: 'hidden' }}>
+                    <div style={{ width: `${paid + unpaid > 0 ? Math.round((paid / (paid + unpaid)) * 100) : 0}%`, height: '100%', background: '#10b981' }} />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="table-toolbar">
             <div className="filter-tabs" role="group" aria-label="Filter invoices by status">
               {(['ALL', 'UNPAID', 'PARTIAL', 'PAID', 'CANCELLED'] as const).map((st) => (
@@ -1755,6 +1906,177 @@ export function SalesBillingView({
           </div>
         </div>
       )}
+
+      {pickerOpen && (() => {
+        const q = pickerQuery.trim().toLowerCase();
+        const matches = items.filter(
+          (it) =>
+            !q ||
+            it.name.toLowerCase().includes(q) ||
+            it.sku.toLowerCase().includes(q) ||
+            (it.hsnCode ?? '').toLowerCase().includes(q),
+        );
+        const activeMatch = matches[Math.min(pickerIndex, Math.max(0, matches.length - 1))];
+        const activeStock =
+          valuation.find((v) => v.itemId === activeMatch?.id && v.branchId === (branchId || branches[0]?.id))
+            ?.qtyOnHand ?? 0;
+
+        const chooseItem = (it: ItemDto) => {
+          setSelectedItemId(it.id);
+          if (it.sellingPricePaise) {
+            setRateRs((Number(it.sellingPricePaise) / 100).toFixed(2));
+          }
+          setPickerOpen(false);
+          setTimeout(() => qtyRef.current?.focus(), 40);
+        };
+
+        return (
+          <div className="erp-modal-backdrop" onClick={(e) => e.target === e.currentTarget && setPickerOpen(false)}>
+            <div className="erp-modal" style={{ width: 'min(920px, 95vw)', maxWidth: '920px' }}>
+              <div className="erp-modal-header">
+                <h3 className="erp-panel-title">Fast Product & Customer Rate Picker (F2)</h3>
+                <button type="button" className="erp-btn erp-btn-sm" onClick={() => setPickerOpen(false)}>
+                  <X size={14} /> Esc
+                </button>
+              </div>
+              <div className="erp-modal-body" style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: '1rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  <input
+                    className="erp-input"
+                    autoFocus
+                    placeholder="Type product name, SKU, or HSN... (ArrowUp/Down + Enter)"
+                    value={pickerQuery}
+                    onChange={(e) => {
+                      setPickerQuery(e.target.value);
+                      setPickerIndex(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setPickerIndex((i) => Math.min(matches.length - 1, i + 1));
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setPickerIndex((i) => Math.max(0, i - 1));
+                      } else if (e.key === 'Enter' && activeMatch) {
+                        e.preventDefault();
+                        chooseItem(activeMatch);
+                      }
+                    }}
+                  />
+                  <div style={{ maxHeight: 330, overflowY: 'auto', border: '1px solid var(--border-silver)', borderRadius: 10 }}>
+                    <table className="erp-table">
+                      <thead>
+                        <tr>
+                          <th>Product / SKU</th>
+                          <th className="num">Rate</th>
+                          <th className="num">Stock</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {matches.map((it, idx) => {
+                          const st =
+                            valuation.find((v) => v.itemId === it.id && v.branchId === (branchId || branches[0]?.id))
+                              ?.qtyOnHand ?? 0;
+                          const isHi = idx === Math.min(pickerIndex, Math.max(0, matches.length - 1));
+                          return (
+                            <tr
+                              key={it.id}
+                              onMouseEnter={() => setPickerIndex(idx)}
+                              onClick={() => chooseItem(it)}
+                              style={{
+                                cursor: 'pointer',
+                                background: isHi ? '#eff6ff' : undefined,
+                              }}
+                            >
+                              <td>
+                                <div style={{ fontWeight: 600 }}>{it.name}</div>
+                                <div className="muted mono" style={{ fontSize: '0.72rem' }}>
+                                  {it.sku} · HSN {it.hsnCode ?? '—'} · {(it.gstRateBps / 100).toFixed(0)}% GST
+                                </div>
+                              </td>
+                              <td className="num mono">
+                                {it.sellingPricePaise ? formatInr(it.sellingPricePaise) : '₹320.00'}
+                              </td>
+                              <td className="num mono" style={{ color: st > 0 ? 'var(--ok-tx)' : 'var(--err-tx)', fontWeight: 600 }}>
+                                {st} {it.baseUnit}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {matches.length === 0 && (
+                          <tr>
+                            <td colSpan={3} style={{ textAlign: 'center', padding: 20 }} className="muted">
+                              No matching products.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Right-hand Item Specs & Customer Historical Price */}
+                <div style={{ background: '#fafafa', border: '1px solid var(--border-silver)', borderRadius: 12, padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {activeMatch ? (
+                    <>
+                      <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--ink-1)' }}>
+                        {activeMatch.name}
+                      </div>
+                      {activeMatch.imageUrls && activeMatch.imageUrls.length > 0 && (
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {activeMatch.imageUrls.slice(0, 3).map((src, i) => (
+                            <img
+                              key={i}
+                              src={src}
+                              alt={`${activeMatch.name} ${i + 1}`}
+                              style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-silver)' }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: '0.78rem' }}>
+                        <div><span className="muted">HSN:</span> <strong className="mono">{activeMatch.hsnCode ?? '—'}</strong></div>
+                        <div><span className="muted">GST:</span> <strong className="mono">{(activeMatch.gstRateBps / 100).toFixed(0)}%</strong></div>
+                        <div><span className="muted">MRP:</span> <strong className="mono">{activeMatch.mrpPaise ? formatInr(activeMatch.mrpPaise) : '—'}</strong></div>
+                        <div><span className="muted">On Hand:</span> <strong className="mono">{activeStock} {activeMatch.baseUnit}</strong></div>
+                      </div>
+                      <div style={{ borderTop: '1px solid var(--border-silver)', paddingTop: 8 }}>
+                        <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-2)', marginBottom: 4 }}>
+                          Party Historical Rates
+                        </div>
+                        {priceHistory && priceHistory.itemId === activeMatch.id && priceHistory.history.length > 0 ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.76rem' }}>
+                            {priceHistory.history.map((h, i) => (
+                              <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                <span className="mono">{h.invoiceNumber} ({h.date})</span>
+                                <strong className="mono">{formatInr(h.ratePaise)}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="muted" style={{ fontSize: '0.76rem' }}>
+                            Standard Rate: {activeMatch.sellingPricePaise ? formatInr(activeMatch.sellingPricePaise) : '₹320.00'}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="erp-btn erp-btn-primary"
+                        style={{ marginTop: 'auto' }}
+                        onClick={() => chooseItem(activeMatch)}
+                      >
+                        Select Product (Enter)
+                      </button>
+                    </>
+                  ) : (
+                    <div className="muted">Highlight a product to see specs & party rate history.</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 }

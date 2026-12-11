@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   BookOpen,
   Boxes,
   ChevronRight,
   ClipboardList,
+  Cpu,
+  Layers,
   LayoutDashboard,
   LogOut,
   Plus,
@@ -13,7 +16,9 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  StickyNote,
   TrendingUp,
+  Wallet,
   X,
 } from 'lucide-react';
 import type {
@@ -38,7 +43,9 @@ import type {
   ItemDto,
   JournalEntryDto,
   LandedCostAllocationDto,
+  NotificationItemDto,
   OwnerDashboardDto,
+  ProfitabilityReportDto,
   PurchaseOrderDto,
   QuickStockMovementRequest,
   RecordPaymentRequest,
@@ -58,9 +65,12 @@ import type {
 } from '@dream-erp/api-contracts';
 import { createSyncEngine, ErpApiClient } from './api/erpClient';
 import { AccountingView } from './components/AccountingView';
+import { AnalyticsForecastView } from './components/AnalyticsForecastView';
+import { BusinessPinboardModal } from './components/BusinessPinboardModal';
 import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { CrmPipelineView } from './components/CrmPipelineView';
 import { DreamAiDrawer } from './components/DreamAiDrawer';
+import { ExpensesView } from './components/ExpensesView';
 import { HomeServicesView } from './components/HomeServicesView';
 import { IamView } from './components/IamView';
 import { LandedCostView } from './components/LandedCostView';
@@ -69,11 +79,14 @@ import { MastersAuditView } from './components/MastersAuditView';
 import { OwnerCockpitView } from './components/OwnerCockpitView';
 import { ProcurementView } from './components/ProcurementView';
 import { SalesBillingView } from './components/SalesBillingView';
+import { UnifiedOpsView } from './components/UnifiedOpsView';
 import { WarehouseView } from './components/WarehouseView';
 
 type NavTab =
   | 'home'
   | 'cockpit'
+  | 'analytics'
+  | 'ops-desk'
   | 'crm'
   | 'sales'
   | 'quotes'
@@ -82,6 +95,7 @@ type NavTab =
   | 'stock'
   | 'landed-cost'
   | 'invoices'
+  | 'expenses'
   | 'journals'
   | 'tally'
   | 'masters'
@@ -101,6 +115,8 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
     allowedTabs: [
       'home',
       'cockpit',
+      'analytics',
+      'ops-desk',
       'crm',
       'sales',
       'quotes',
@@ -109,6 +125,7 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
       'stock',
       'landed-cost',
       'invoices',
+      'expenses',
       'journals',
       'tally',
       'masters',
@@ -119,22 +136,22 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
   procurement_manager: {
     label: 'Procurement Manager',
     defaultTab: 'home',
-    allowedTabs: ['home', 'quotes', 'purchase-orders', 'stock', 'landed-cost', 'masters', 'iam'],
+    allowedTabs: ['home', 'ops-desk', 'quotes', 'purchase-orders', 'stock', 'landed-cost', 'masters', 'iam'],
   },
   warehouse_manager: {
     label: 'Warehouse / Storekeeper',
     defaultTab: 'home',
-    allowedTabs: ['home', 'grn', 'stock', 'purchase-orders'],
+    allowedTabs: ['home', 'ops-desk', 'grn', 'stock', 'purchase-orders'],
   },
   accounts_manager: {
     label: 'Accounts / Biller',
     defaultTab: 'home',
-    allowedTabs: ['home', 'crm', 'sales', 'invoices', 'landed-cost', 'journals', 'tally', 'audit'],
+    allowedTabs: ['home', 'ops-desk', 'crm', 'sales', 'invoices', 'expenses', 'landed-cost', 'journals', 'tally', 'audit'],
   },
   salesperson: {
     label: 'Salesperson / Biller',
     defaultTab: 'home',
-    allowedTabs: ['home', 'crm', 'sales', 'stock', 'masters'],
+    allowedTabs: ['home', 'ops-desk', 'crm', 'sales', 'stock', 'masters'],
   },
   external_ca: {
     label: 'External CA (Read-Only)',
@@ -146,6 +163,8 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
 const TAB_LABELS: Record<NavTab, string> = {
   home: 'Quick Services',
   cockpit: 'Owner Cockpit',
+  analytics: 'Analytics & Forecast',
+  'ops-desk': 'Operations Desk',
   crm: 'CRM & Sales Orders',
   sales: 'GST Billing & Layout',
   quotes: 'Supplier Quotes',
@@ -154,6 +173,7 @@ const TAB_LABELS: Record<NavTab, string> = {
   stock: 'Inventory & Products',
   'landed-cost': 'Landed Cost Engine',
   invoices: 'Purchase Bills & GST',
+  expenses: 'Expenses & Debit Notes',
   journals: 'Daybook & Ledger',
   tally: 'Tally Export',
   masters: 'Suppliers & Catalogue',
@@ -196,6 +216,11 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiInitialCommand, setAiInitialCommand] = useState<string | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [pinboardOpen, setPinboardOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItemDto[]>([]);
+  const [dismissedNotifs, setDismissedNotifs] = useState<string[]>([]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusInvoiceId, setFocusInvoiceId] = useState<string | null>(null);
   const [fontSize, setFontSize] = useState<string>(
@@ -203,6 +228,7 @@ export function App() {
   );
 
   const [apiConnected, setApiConnected] = useState<boolean>(true);
+  const [booting, setBooting] = useState<boolean>(true);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
   const [syncState, setSyncState] = useState<'SYNCED' | 'PENDING' | 'CONFLICT'>('SYNCED');
@@ -225,6 +251,7 @@ export function App() {
   const [batches, setBatches] = useState<BatchLotDto[]>([]);
   const [journals, setJournals] = useState<JournalEntryDto[]>([]);
   const [dashboard, setDashboard] = useState<OwnerDashboardDto | null>(null);
+  const [profitability, setProfitability] = useState<ProfitabilityReportDto | null>(null);
   const [gstSummary, setGstSummary] = useState<GstSummaryDto | null>(null);
   const [accountingReports, setAccountingReports] = useState<AccountingReportsDto | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
@@ -279,6 +306,40 @@ export function App() {
           e.preventDefault();
           setActiveTab(target);
         }
+      } else if (
+        !isTyping &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        const modal = document.querySelector<HTMLElement>('.erp-modal');
+        const scope: HTMLElement =
+          modal ??
+          (activeEl?.closest('.erp-tree-sidebar') as HTMLElement | null) ??
+          document.getElementById('main-workspace') ??
+          document.body;
+        const focusables = Array.from(
+          scope.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), [tabindex="0"], tr.clickable',
+          ),
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const idx = activeEl ? focusables.indexOf(activeEl) : -1;
+        const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+        const nextIdx =
+          idx === -1
+            ? delta > 0
+              ? 0
+              : focusables.length - 1
+            : (idx + delta + focusables.length) % focusables.length;
+        const nextEl = focusables[nextIdx];
+        nextEl?.focus();
+        nextEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -315,6 +376,8 @@ export function App() {
         batchList,
         jv,
         dash,
+        prof,
+        notifs,
         gstSum,
         rep,
         aud,
@@ -336,6 +399,8 @@ export function App() {
         api.listBatches(),
         api.listJournals(),
         api.getOwnerDashboard(),
+        api.getProfitabilityReport(),
+        api.listNotifications(),
         api.getGstSummary(),
         api.getAccountingReports(),
         api.listAuditLogs(),
@@ -358,6 +423,8 @@ export function App() {
       setBatches(batchList);
       setJournals(jv);
       setDashboard(dash);
+      setProfitability(prof);
+      setNotifications(notifs);
       setGstSummary(gstSum);
       setAccountingReports(rep);
       setAuditLogs(aud);
@@ -369,7 +436,8 @@ export function App() {
   }, [api, activeBranchId, refreshOutboxCount]);
 
   useEffect(() => {
-    void loadAll();
+    const minDelay = new Promise((r) => setTimeout(r, 450));
+    Promise.all([loadAll(), minDelay]).finally(() => setBooting(false));
   }, [loadAll]);
 
   function handleLogin(user: SessionUser) {
@@ -512,6 +580,53 @@ export function App() {
     setActiveTab(tab as NavTab);
   };
 
+  if (booting) {
+    return (
+      <div
+        role="status"
+        aria-label="Loading DreamERP"
+        style={{
+          minHeight: '100vh',
+          width: '100vw',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#f8fafc',
+          padding: '2rem',
+          gap: '1.1rem',
+        }}
+      >
+        <img
+          src="/dreamerp-logo.jpg"
+          alt="DreamERP"
+          style={{
+            width: 84,
+            height: 84,
+            borderRadius: 16,
+            objectFit: 'cover',
+            border: '1px solid #e4e4e7',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
+          }}
+        />
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#18181b', letterSpacing: '-0.02em' }}>
+            DreamERP
+          </div>
+          <div style={{ fontSize: '0.84rem', color: '#52525b', marginTop: 2 }}>
+            Apex MedSupply Distributors Pvt Ltd · FY 2026–27
+          </div>
+        </div>
+        <div style={{ width: 220, height: 4, background: '#e4e4e7', borderRadius: 99, overflow: 'hidden' }}>
+          <div className="erp-boot-progress" />
+        </div>
+        <div style={{ fontSize: '0.76rem', color: '#71717a' }}>
+          Loading ledger, inventory &amp; billing workspace...
+        </div>
+      </div>
+    );
+  }
+
   if (!sessionUser) {
     return <LoginView users={iamUsers} apiConnected={apiConnected} onLogin={handleLogin} />;
   }
@@ -526,17 +641,18 @@ export function App() {
       <aside className="erp-tree-sidebar no-print" aria-label="Workspace Navigation">
         <div>
           <button type="button" className="tree-brand" onClick={() => setActiveTab('home')}>
-            <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-              <defs>
-                <linearGradient id="orbGrad" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#52525b" />
-                  <stop offset="50%" stopColor="#27272a" />
-                  <stop offset="100%" stopColor="#09090b" />
-                </linearGradient>
-              </defs>
-              <circle cx="16" cy="16" r="15" fill="url(#orbGrad)" />
-              <path d="M16 4 L16 28 M4 16 L28 16" stroke="#a1a1aa" strokeWidth="1.2" opacity="0.65" />
-            </svg>
+            <img
+              src="/dreamerp-logo.jpg"
+              alt="DreamERP"
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 8,
+                objectFit: 'cover',
+                border: '1px solid #e4e4e7',
+                flexShrink: 0,
+              }}
+            />
             <div>
               <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--ink-1)', lineHeight: 1.15 }}>
                 DreamERP
@@ -583,6 +699,36 @@ export function App() {
                     <ShieldCheck size={15} strokeWidth={1.9} />
                   </span>
                   <span>Owner Cockpit</span>
+                </span>
+              </button>
+            )}
+
+            {allowedTabs.includes('analytics') && (
+              <button
+                type="button"
+                className={`tree-group-btn ${activeTab === 'analytics' ? 'standalone-active' : ''}`}
+                onClick={() => setActiveTab('analytics')}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <span className="cat-icon-pill" style={{ background: '#ede9fe', color: '#6d28d9' }}>
+                    <Cpu size={15} strokeWidth={1.9} />
+                  </span>
+                  <span>Analytics & Forecast</span>
+                </span>
+              </button>
+            )}
+
+            {allowedTabs.includes('ops-desk') && (
+              <button
+                type="button"
+                className={`tree-group-btn ${activeTab === 'ops-desk' ? 'standalone-active' : ''}`}
+                onClick={() => setActiveTab('ops-desk')}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <span className="cat-icon-pill" style={{ background: '#e0f2fe', color: '#0369a1' }}>
+                    <Layers size={15} strokeWidth={1.9} />
+                  </span>
+                  <span>Operations Desk</span>
                 </span>
               </button>
             )}
@@ -655,6 +801,21 @@ export function App() {
                   <span>Procurement</span>
                 </span>
                 {pendingPoCount > 0 && <span className="tree-badge tree-badge-mint">{pendingPoCount}</span>}
+              </button>
+            )}
+
+            {allowedTabs.includes('expenses') && (
+              <button
+                type="button"
+                className={`tree-group-btn ${activeTab === 'expenses' ? 'standalone-active' : ''}`}
+                onClick={() => setActiveTab('expenses')}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <span className="cat-icon-pill" style={{ background: '#fee2e2', color: '#b91c1c' }}>
+                    <Wallet size={15} strokeWidth={1.9} />
+                  </span>
+                  <span>Expenses & Returns</span>
+                </span>
               </button>
             )}
 
@@ -812,6 +973,11 @@ export function App() {
                 {allowedTabs.includes('journals') && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                     <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase' }}>Accountant</div>
+                    {allowedTabs.includes('expenses') && (
+                      <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); setActiveTab('expenses'); }}>
+                        + Expense / Debit Note
+                      </button>
+                    )}
                     <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); setActiveTab('journals'); }}>
                       + Manual Journal
                     </button>
@@ -851,6 +1017,118 @@ export function App() {
                   {fs.label}
                 </button>
               ))}
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="erp-btn erp-btn-sm"
+                aria-label="Notifications"
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((v) => !v)}
+                title="Smart Business Notifications"
+                style={{ position: 'relative' }}
+              >
+                <Bell size={14} />
+                {notifications.filter((n) => !dismissedNotifs.includes(n.id)).length > 0 && (
+                  <span
+                    style={{
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      borderRadius: '99px',
+                      padding: '0 5px',
+                      lineHeight: '16px',
+                    }}
+                  >
+                    {notifications.filter((n) => !dismissedNotifs.includes(n.id)).length}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div
+                  className="erp-panel"
+                  role="dialog"
+                  aria-label="Smart Notifications"
+                  style={{
+                    position: 'fixed',
+                    top: '64px',
+                    right: '20px',
+                    width: '360px',
+                    maxWidth: '92vw',
+                    maxHeight: '420px',
+                    overflowY: 'auto',
+                    zIndex: 95,
+                    boxShadow: 'var(--shadow-lg)',
+                    padding: '0.85rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.6rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '0.86rem' }}>Smart Notifications</strong>
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn-sm"
+                      style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                      onClick={() => setDismissedNotifs(notifications.map((n) => n.id))}
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                  {notifications
+                    .filter((n) => !dismissedNotifs.includes(n.id))
+                    .map((n) => (
+                      <div
+                        key={n.id}
+                        style={{
+                          border: '1px solid var(--border-silver)',
+                          borderRadius: 10,
+                          padding: '0.6rem 0.75rem',
+                          background: n.severity === 'URGENT' ? '#fef2f2' : '#fafafa',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#18181b' }}>{n.title}</span>
+                          <span className="badge">{n.category}</span>
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: '#52525b' }}>{n.detail}</div>
+                        <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                          <button
+                            type="button"
+                            className="erp-btn erp-btn-sm"
+                            style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                            onClick={() => {
+                              setNotifOpen(false);
+                              navigateTo(n.targetTab);
+                            }}
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            className="erp-btn erp-btn-sm"
+                            style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                            onClick={() => setDismissedNotifs((prev) => [...prev, n.id])}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  {notifications.filter((n) => !dismissedNotifs.includes(n.id)).length === 0 && (
+                    <div className="muted" style={{ fontSize: '0.8rem', textAlign: 'center', padding: '1rem 0' }}>
+                      All caught up! No pending alerts.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <button
@@ -1063,6 +1341,7 @@ export function App() {
             {activeTab === 'cockpit' && (
               <OwnerCockpitView
                 dashboard={dashboard}
+                profitability={profitability}
                 purchaseOrders={purchaseOrders}
                 valuation={valuation}
                 invoices={invoices}
@@ -1071,7 +1350,39 @@ export function App() {
                     await api.approvePo(id);
                   })
                 }
-                onNavigate={(tab) => setActiveTab(tab as NavTab)}
+                onNavigate={(tab) => navigateTo(tab)}
+              />
+            )}
+
+            {activeTab === 'analytics' && (
+              <AnalyticsForecastView
+                api={api}
+                isReadOnly={role === 'external_ca'}
+                onSendToAi={(cmd) => {
+                  setAiInitialCommand(cmd);
+                  setAiDrawerOpen(true);
+                }}
+              />
+            )}
+
+            {activeTab === 'ops-desk' && (
+              <UnifiedOpsView
+                api={api}
+                salesInvoices={salesInvoices}
+                isReadOnly={role === 'external_ca'}
+                onNavigate={(tab) => navigateTo(tab)}
+              />
+            )}
+
+            {activeTab === 'expenses' && (
+              <ExpensesView
+                api={api}
+                activeBranchId={activeBranchId}
+                branches={branches}
+                suppliers={suppliers}
+                items={items}
+                isReadOnly={role === 'external_ca'}
+                onRefreshAll={() => void loadAll()}
               />
             )}
 
@@ -1095,6 +1406,7 @@ export function App() {
 
             {activeTab === 'sales' && (
               <SalesBillingView
+                api={api}
                 initialSubTab={salesSubTab}
                 focusInvoiceId={focusInvoiceId}
                 onClearFocusInvoice={() => setFocusInvoiceId(null)}
@@ -1369,9 +1681,42 @@ export function App() {
       <DreamAiDrawer
         open={aiDrawerOpen}
         api={api}
+        initialCommand={aiInitialCommand}
+        onClearInitialCommand={() => setAiInitialCommand(null)}
+        onRefreshAll={() => void loadAll()}
         onClose={() => setAiDrawerOpen(false)}
         onNavigate={(tab) => navigateTo(tab)}
       />
+
+      <BusinessPinboardModal
+        open={pinboardOpen}
+        api={api}
+        onClose={() => setPinboardOpen(false)}
+        onSendToAi={(cmd) => {
+          setAiInitialCommand(cmd);
+          setAiDrawerOpen(true);
+        }}
+      />
+
+      <button
+        type="button"
+        className="erp-btn erp-btn-primary no-print"
+        aria-label="Open Business Pinboard"
+        title="Business Pinboard & Idea Canvas"
+        onClick={() => setPinboardOpen(true)}
+        style={{
+          position: 'fixed',
+          bottom: '20px',
+          right: '20px',
+          zIndex: 60,
+          borderRadius: '99px',
+          padding: '0.62rem 1.05rem',
+          boxShadow: 'var(--shadow-lg)',
+        }}
+      >
+        <StickyNote size={15} />
+        <span>Pinboard</span>
+      </button>
 
       {shortcutsOpen && (
         <div className="erp-modal-backdrop" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts" onClick={() => setShortcutsOpen(false)}>

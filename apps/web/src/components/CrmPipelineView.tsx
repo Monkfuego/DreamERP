@@ -81,6 +81,22 @@ export const CrmPipelineView: React.FC<Props> = ({
     lines: [{ itemId: items[0]?.id ?? '', qty: 5, unitPriceInr: '320', discountPct: 0 }],
   });
 
+  // Edit Lead / Deal & Edit Quote / Order Modals
+  const [editingLead, setEditingLead] = useState<CrmLeadDealDto | null>(null);
+  const [editLeadForm, setEditLeadForm] = useState({
+    companyName: '',
+    contactName: '',
+    phone: '',
+    city: '',
+    gstin: '',
+    expectedInr: '0',
+    nextFollowUpDate: '',
+    notes: '',
+  });
+  const [editingOrder, setEditingOrder] = useState<SalesQuoteOrderDto | null>(null);
+  const [editOrderNotes, setEditOrderNotes] = useState('');
+  const [editOrderValidUntil, setEditOrderValidUntil] = useState('');
+
   const loadData = async () => {
     try {
       const [l, o] = await Promise.all([api.listCrmLeads(), api.listSalesQuotesOrders()]);
@@ -104,6 +120,8 @@ export const CrmPipelineView: React.FC<Props> = ({
       if (e.key === 'Escape') {
         setShowLeadModal(false);
         setShowOrderModal(false);
+        setEditingLead(null);
+        setEditingOrder(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -386,7 +404,24 @@ export const CrmPipelineView: React.FC<Props> = ({
             </thead>
             <tbody>
               {filteredLeads.map((l) => (
-                <tr key={l.id}>
+                <tr
+                  key={l.id}
+                  className="clickable"
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest('button, select')) return;
+                    setEditingLead(l);
+                    setEditLeadForm({
+                      companyName: l.companyName,
+                      contactName: l.contactName,
+                      phone: l.phone,
+                      city: l.city,
+                      gstin: l.gstin ?? '',
+                      expectedInr: String(Math.round(Number(l.expectedValuePaise || 0) / 100)),
+                      nextFollowUpDate: l.nextFollowUpDate,
+                      notes: l.notes ?? '',
+                    });
+                  }}
+                >
                   <td className="mono">{l.code}</td>
                   <td>
                     <div style={{ fontWeight: 600 }}>{l.companyName}</div>
@@ -484,7 +519,16 @@ export const CrmPipelineView: React.FC<Props> = ({
             </thead>
             <tbody>
               {filteredOrders.map((o) => (
-                <tr key={o.id}>
+                <tr
+                  key={o.id}
+                  className="clickable"
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest('button')) return;
+                    setEditingOrder(o);
+                    setEditOrderNotes(o.notes ?? '');
+                    setEditOrderValidUntil(o.validUntil ?? '');
+                  }}
+                >
                   <td className="mono">{o.orderNumber}</td>
                   <td>
                     <span className="badge">{o.kind}</span>
@@ -743,6 +787,200 @@ export const CrmPipelineView: React.FC<Props> = ({
                 <button type="submit" className="erp-btn erp-btn-primary">
                   Save {orderForm.kind === 'QUOTE' ? 'Sales Quote' : 'Sales Order'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Lead / Deal */}
+      {editingLead && (
+        <div className="erp-modal-backdrop" onClick={(e) => e.target === e.currentTarget && setEditingLead(null)}>
+          <div className="erp-modal" style={{ maxWidth: 560 }}>
+            <div className="erp-modal-header">
+              <h3 className="erp-panel-title">Edit Lead / Deal — {editingLead.code}</h3>
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => setEditingLead(null)}>
+                <X size={14} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await api.updateCrmLead(editingLead.id, {
+                  companyName: editLeadForm.companyName,
+                  contactName: editLeadForm.contactName,
+                  phone: editLeadForm.phone,
+                  city: editLeadForm.city,
+                  gstin: editLeadForm.gstin || undefined,
+                  expectedValuePaise: String(Math.round(Number(editLeadForm.expectedInr || 0) * 100)),
+                  nextFollowUpDate: editLeadForm.nextFollowUpDate,
+                  notes: editLeadForm.notes,
+                });
+                setEditingLead(null);
+                setMsg({ kind: 'ok', text: `${editingLead.code} updated.` });
+                await loadData();
+              }}
+              className="erp-modal-body"
+              style={{ display: 'grid', gap: 12 }}
+            >
+              <div className="field">
+                <label>Hospital / Company Name *</label>
+                <input
+                  className="erp-input"
+                  required
+                  autoFocus
+                  disabled={isReadOnly}
+                  value={editLeadForm.companyName}
+                  onChange={(e) => setEditLeadForm({ ...editLeadForm, companyName: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div className="field">
+                  <label>Contact Person *</label>
+                  <input
+                    className="erp-input"
+                    required
+                    disabled={isReadOnly}
+                    value={editLeadForm.contactName}
+                    onChange={(e) => setEditLeadForm({ ...editLeadForm, contactName: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Phone / WhatsApp *</label>
+                  <input
+                    className="erp-input"
+                    required
+                    disabled={isReadOnly}
+                    value={editLeadForm.phone}
+                    onChange={(e) => setEditLeadForm({ ...editLeadForm, phone: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                <div className="field">
+                  <label>City</label>
+                  <input
+                    className="erp-input"
+                    disabled={isReadOnly}
+                    value={editLeadForm.city}
+                    onChange={(e) => setEditLeadForm({ ...editLeadForm, city: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Est. Value (₹)</label>
+                  <input
+                    className="erp-input mono"
+                    type="number"
+                    disabled={isReadOnly}
+                    value={editLeadForm.expectedInr}
+                    onChange={(e) => setEditLeadForm({ ...editLeadForm, expectedInr: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Next Follow-Up</label>
+                  <input
+                    className="erp-input mono"
+                    type="date"
+                    disabled={isReadOnly}
+                    value={editLeadForm.nextFollowUpDate}
+                    onChange={(e) => setEditLeadForm({ ...editLeadForm, nextFollowUpDate: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label>Notes</label>
+                <input
+                  className="erp-input"
+                  disabled={isReadOnly}
+                  value={editLeadForm.notes}
+                  onChange={(e) => setEditLeadForm({ ...editLeadForm, notes: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+                <button type="button" className="erp-btn" onClick={() => setEditingLead(null)}>
+                  Close
+                </button>
+                {!isReadOnly && (
+                  <button type="submit" className="erp-btn erp-btn-primary">
+                    Save Changes
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: View / Edit Sales Quote / Order */}
+      {editingOrder && (
+        <div className="erp-modal-backdrop" onClick={(e) => e.target === e.currentTarget && setEditingOrder(null)}>
+          <div className="erp-modal" style={{ maxWidth: 620 }}>
+            <div className="erp-modal-header">
+              <h3 className="erp-panel-title">{editingOrder.orderNumber} — {editingOrder.customerName}</h3>
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => setEditingOrder(null)}>
+                <X size={14} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await api.updateSalesQuoteOrder(editingOrder.id, {
+                  validUntil: editOrderValidUntil || undefined,
+                  notes: editOrderNotes,
+                });
+                setEditingOrder(null);
+                setMsg({ kind: 'ok', text: `${editingOrder.orderNumber} updated.` });
+                await loadData();
+              }}
+              className="erp-modal-body"
+              style={{ display: 'grid', gap: 12 }}
+            >
+              <table className="erp-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th className="num">Qty</th>
+                    <th className="num">Rate</th>
+                    <th className="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {editingOrder.lines.map((ln) => (
+                    <tr key={ln.id}>
+                      <td>{ln.itemName}</td>
+                      <td className="num mono">{ln.qty}</td>
+                      <td className="num mono">{fmtInr(ln.unitPricePaise)}</td>
+                      <td className="num mono"><strong>{fmtInr(ln.lineTotalPaise)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+                <div className="field">
+                  <label>Valid Until</label>
+                  <input
+                    className="erp-input mono"
+                    type="date"
+                    disabled={isReadOnly}
+                    value={editOrderValidUntil}
+                    onChange={(e) => setEditOrderValidUntil(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Notes / Terms</label>
+                  <input
+                    className="erp-input"
+                    disabled={isReadOnly}
+                    value={editOrderNotes}
+                    onChange={(e) => setEditOrderNotes(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="erp-btn" onClick={() => setEditingOrder(null)}>Close</button>
+                {!isReadOnly && (
+                  <button type="submit" className="erp-btn erp-btn-primary">Save Changes</button>
+                )}
               </div>
             </form>
           </div>

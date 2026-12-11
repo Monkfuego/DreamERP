@@ -10,18 +10,26 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type {
   AccountingReportsDto,
+  AiActionRunDto,
+  AiActionStatsDto,
+  AiActionType,
   AiInsightDto,
   AiQueryResponseDto,
   AllocateLandedCostRequest,
   AuditLogDto,
   BatchLotDto,
   BranchDto,
+  BusinessTargetDto,
   CreateCrmLeadDealRequest,
+  CreateDispatchChallanRequest,
   CreateGrnRequest,
   CreateIamUserRequest,
   CreateInvoiceRequest,
   CreateManualJournalRequest,
+  CreateOperatingExpenseRequest,
+  CreatePinboardNoteRequest,
   CreatePoFromQuoteRequest,
+  CreatePurchaseReturnRequest,
   CreateQuoteRequest,
   CreateSalesInvoiceRequest,
   CreateSalesQuoteOrderRequest,
@@ -29,17 +37,27 @@ import type {
   CreditNoteRequest,
   CrmLeadDealDto,
   CustomerDto,
+  CustomerItemPriceHistoryDto,
+  DispatchChallanDto,
   DocumentExtractionRequest,
   DocumentExtractionResultDto,
   ErpPolicySettingsDto,
+  ForecastAnalyticsDto,
   GoodsReceiptDto,
   GstSummaryDto,
   IamUserDto,
+  InventoryForecastRowDto,
   ItemDto,
   JournalEntryDto,
   LandedCostAllocationDto,
+  MlRecommendationDto,
+  NotificationItemDto,
+  OperatingExpenseDto,
   OwnerDashboardDto,
+  PinboardNoteDto,
+  ProfitabilityReportDto,
   PurchaseOrderDto,
+  PurchaseReturnDto,
   QuickStockMovementRequest,
   RecordPaymentRequest,
   SalesInvoiceDto,
@@ -53,10 +71,12 @@ import type {
   SyncMutation,
   TransactionTimelineItemDto,
   TransferStockRequest,
+  UnifiedOpsItemDto,
   UpdateCrmLeadDealStageRequest,
   UpdateCustomerRequest,
   UpdateIamUserRequest,
   UpdateItemRequest,
+  UpdatePinboardNoteRequest,
   UpdateSalesInvoiceRequest,
   UpdateSupplierRequest,
   UserRole,
@@ -83,11 +103,17 @@ interface TenantStore {
   batchLots: BatchLotDto[];
   crmLeads: CrmLeadDealDto[];
   salesQuotesOrders: SalesQuoteOrderDto[];
+  operatingExpenses: OperatingExpenseDto[];
+  purchaseReturns: PurchaseReturnDto[];
+  dispatchChallans: DispatchChallanDto[];
   policySettings: ErpPolicySettingsDto;
+  businessTargets: BusinessTargetDto;
+  aiRuns: AiActionRunDto[];
+  pinboardNotes: PinboardNoteDto[];
   journals: JournalEntryDto[];
   auditLogs: AuditLogDto[];
   idempotencyCache: Map<string, unknown>;
-  counters: { po: number; grn: number; jv: number; inv: number; crm: number; so: number };
+  counters: { po: number; grn: number; jv: number; inv: number; crm: number; so: number; exp: number; pr: number; dc: number; ai: number };
 }
 
 @Injectable()
@@ -120,7 +146,13 @@ export class ErpStateService {
           ...rest,
           crmLeads: rest.crmLeads ?? seed.crmLeads,
           salesQuotesOrders: rest.salesQuotesOrders ?? seed.salesQuotesOrders,
+          operatingExpenses: rest.operatingExpenses ?? seed.operatingExpenses,
+          purchaseReturns: rest.purchaseReturns ?? seed.purchaseReturns,
+          dispatchChallans: rest.dispatchChallans ?? seed.dispatchChallans,
           policySettings: rest.policySettings ?? seed.policySettings,
+          businessTargets: rest.businessTargets ?? seed.businessTargets,
+          aiRuns: rest.aiRuns ?? seed.aiRuns,
+          pinboardNotes: rest.pinboardNotes ?? seed.pinboardNotes,
           counters: { ...seed.counters, ...(rest.counters ?? {}) },
           idempotencyCache: new Map(idempotencyEntries ?? []),
         });
@@ -270,7 +302,9 @@ export class ErpStateService {
     if (input.mrpPaise !== undefined) item.mrpPaise = input.mrpPaise;
     if (input.trackBatch !== undefined) item.trackBatch = input.trackBatch;
     if (input.tallyName !== undefined) item.tallyName = input.tallyName || undefined;
+    if (input.imageUrls !== undefined) item.imageUrls = input.imageUrls.filter(Boolean).slice(0, 3);
     this.recordAudit(store, auth.userId, 'ITEM_UPDATED', 'Item', item.id, item.sku);
+    this.persistToDisk();
     return item;
   }
 
@@ -2203,6 +2237,41 @@ ${voucherBlocks}
     return lead;
   }
 
+  updateCrmLead(
+    auth: AuthContext,
+    leadId: string,
+    patch: Partial<CreateCrmLeadDealRequest> & { stage?: CrmLeadDealDto['stage'] },
+  ): CrmLeadDealDto {
+    const store = this.getStore(auth.tenantId);
+    const lead = store.crmLeads.find((l) => l.id === leadId);
+    if (!lead) throw new NotFoundException('Lead / Deal not found');
+    if (patch.companyName !== undefined) lead.companyName = patch.companyName.trim();
+    if (patch.contactName !== undefined) lead.contactName = patch.contactName.trim();
+    if (patch.phone !== undefined) lead.phone = patch.phone.trim();
+    if (patch.email !== undefined) lead.email = patch.email.trim() || undefined;
+    if (patch.city !== undefined) lead.city = patch.city.trim();
+    if (patch.gstin !== undefined) lead.gstin = patch.gstin.trim().toUpperCase() || undefined;
+    if (patch.source !== undefined) lead.source = patch.source;
+    if (patch.expectedValuePaise !== undefined) lead.expectedValuePaise = patch.expectedValuePaise;
+    if (patch.nextFollowUpDate !== undefined) lead.nextFollowUpDate = patch.nextFollowUpDate;
+    if (patch.notes !== undefined) lead.notes = patch.notes.trim() || undefined;
+    if (patch.stage !== undefined) {
+      lead.stage = patch.stage;
+      const stageProb: Record<CrmLeadDealDto['stage'], number> = {
+        NEW: 20,
+        QUALIFIED: 40,
+        QUOTED: 60,
+        NEGOTIATION: 80,
+        WON: 100,
+        LOST: 0,
+      };
+      lead.probabilityPct = stageProb[patch.stage];
+    }
+    this.recordAudit(store, auth.userId, 'CRM_LEAD_UPDATED', 'CrmLeadDeal', lead.id, lead.code);
+    this.persistToDisk();
+    return lead;
+  }
+
   convertCrmLeadToCustomer(auth: AuthContext, leadId: string): { lead: CrmLeadDealDto; customer: CustomerDto } {
     const store = this.getStore(auth.tenantId);
     const lead = store.crmLeads.find((l) => l.id === leadId);
@@ -2339,6 +2408,22 @@ ${voucherBlocks}
     return doc;
   }
 
+  updateSalesQuoteOrder(
+    auth: AuthContext,
+    id: string,
+    patch: { validUntil?: string; deliveryDate?: string; notes?: string },
+  ): SalesQuoteOrderDto {
+    const store = this.getStore(auth.tenantId);
+    const doc = store.salesQuotesOrders.find((o) => o.id === id);
+    if (!doc) throw new NotFoundException('Sales Quote / Order not found');
+    if (patch.validUntil !== undefined) doc.validUntil = patch.validUntil || undefined;
+    if (patch.deliveryDate !== undefined) doc.deliveryDate = patch.deliveryDate || undefined;
+    if (patch.notes !== undefined) doc.notes = patch.notes.trim() || undefined;
+    this.recordAudit(store, auth.userId, 'SALES_ORDER_UPDATED', 'SalesQuoteOrder', doc.id, doc.orderNumber);
+    this.persistToDisk();
+    return doc;
+  }
+
   convertSalesOrderToInvoice(
     auth: AuthContext,
     id: string,
@@ -2436,7 +2521,7 @@ ${voucherBlocks}
         id: 'insight-ar',
         severity: 'WARNING',
         category: 'RECEIVABLES',
-        title: `${unpaidSales.length} unpaid customer invoice(s) — ₹${(Number(totalDuePaise) / 100).toLocaleString('en-IN')}`,
+        title: `${unpaidSales.length} unpaid customer invoice(s) — ₹${(Number(totalDuePaise) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         summary: `Largest open bill: ${top.invoiceNumber} (${top.customerName}, ₹${topDueInr} due).`,
         recommendedActionLabel: 'Follow Up in Register',
         targetTab: 'sales',
@@ -2479,6 +2564,16 @@ ${voucherBlocks}
     const q = rawQuery.toLowerCase();
     const fmt = (paise: bigint | string) =>
       `₹${(Number(BigInt(paise)) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    if (q.includes('pinboard') || q.includes('note') || q.includes('idea')) {
+      const notes = store.pinboardNotes;
+      return {
+        answer: notes.length
+          ? `You have ${notes.length} note(s) on your Business Pinboard: ${notes.map((n) => `"${n.title}" (${n.tag})`).join(', ')}. You can send any note straight to DreamAI Task Queue to execute.`
+          : 'Your Business Pinboard is empty right now. Click the Pinboard button to jot down ideas or deals.',
+        metrics: [{ label: 'Pinboard Notes', value: String(notes.length) }],
+      };
+    }
 
     if (q.includes('receivable') || q.includes('owe') || q.includes('due') || q.includes('remind') || q.includes('whatsapp') || q.includes('payment')) {
       const unpaid = store.salesInvoices.filter((s) => s.status !== 'CANCELLED' && s.paymentStatus !== 'PAID');
@@ -2544,6 +2639,948 @@ ${voucherBlocks}
       suggestedTab: 'cockpit',
       suggestedActionLabel: 'Open Owner Cockpit',
     };
+  }
+
+  // =========================================================================
+  // OPERATING EXPENSES, DEBIT NOTES, DISPATCH CHALLANS, OPS DESK & PROFITABILITY
+  // =========================================================================
+
+  listOperatingExpenses(tenantId: string): OperatingExpenseDto[] {
+    return this.getStore(tenantId).operatingExpenses;
+  }
+
+  updateOperatingExpense(
+    auth: AuthContext,
+    id: string,
+    patch: Partial<CreateOperatingExpenseRequest>,
+  ): OperatingExpenseDto {
+    const store = this.getStore(auth.tenantId);
+    const exp = store.operatingExpenses.find((e) => e.id === id);
+    if (!exp) throw new NotFoundException('Operating expense not found');
+    if (patch.category !== undefined) exp.category = patch.category;
+    if (patch.costCentre !== undefined) exp.costCentre = patch.costCentre.trim();
+    if (patch.vendorOrPayee !== undefined) exp.vendorOrPayee = patch.vendorOrPayee.trim();
+    if (patch.billRef !== undefined) exp.billRef = patch.billRef.trim() || undefined;
+    if (patch.expenseDate !== undefined) exp.expenseDate = patch.expenseDate;
+    if (patch.paymentMode !== undefined) exp.paymentMode = patch.paymentMode;
+    if (patch.notes !== undefined) exp.notes = patch.notes.trim() || undefined;
+    if (patch.amountPaise !== undefined || patch.gstPaise !== undefined) {
+      const amt = BigInt(patch.amountPaise ?? exp.amountPaise);
+      const gst = BigInt(patch.gstPaise ?? exp.gstPaise);
+      exp.amountPaise = amt.toString();
+      exp.gstPaise = gst.toString();
+      exp.totalPaise = (amt + gst).toString();
+    }
+    this.recordAudit(store, auth.userId, 'EXPENSE_UPDATED', 'OperatingExpense', exp.id, exp.voucherNumber);
+    this.persistToDisk();
+    return exp;
+  }
+
+  createOperatingExpense(auth: AuthContext, input: CreateOperatingExpenseRequest): OperatingExpenseDto {
+    const store = this.getStore(auth.tenantId);
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    if (!branch) throw new NotFoundException('Branch not found');
+    const amount = BigInt(input.amountPaise || '0');
+    const gst = BigInt(input.gstPaise || '0');
+    if (amount <= 0n) throw new BadRequestException('Expense amount must be positive');
+    const total = amount + gst;
+
+    store.counters.exp += 1;
+    const voucherNumber = `EXP-26-${String(store.counters.exp).padStart(4, '0')}`;
+    const exp: OperatingExpenseDto = {
+      id: randomUUID(),
+      voucherNumber,
+      category: input.category,
+      branchId: branch.id,
+      branchName: branch.name,
+      costCentre: input.costCentre?.trim() || branch.code,
+      vendorOrPayee: input.vendorOrPayee.trim(),
+      billRef: input.billRef?.trim() || undefined,
+      expenseDate: input.expenseDate || new Date().toISOString().slice(0, 10),
+      amountPaise: amount.toString(),
+      gstPaise: gst.toString(),
+      totalPaise: total.toString(),
+      paymentMode: input.paymentMode,
+      notes: input.notes?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    store.operatingExpenses.unshift(exp);
+
+    const creditAcc =
+      input.paymentMode === 'PAYABLE'
+        ? { code: '2100', name: 'Accounts Payable (Expenses)' }
+        : { code: '1110', name: 'Bank / Cash Account' };
+
+    const lines: JournalLineInput[] = [
+      {
+        accountCode: '5200',
+        accountName: `Operating Expense (${input.category})`,
+        debitPaise: amount,
+        creditPaise: 0n,
+      },
+    ];
+    if (gst > 0n) {
+      lines.push({
+        accountCode: '1210',
+        accountName: 'Input GST Credit',
+        debitPaise: gst,
+        creditPaise: 0n,
+      });
+    }
+    lines.push({
+      accountCode: creditAcc.code,
+      accountName: creditAcc.name,
+      debitPaise: 0n,
+      creditPaise: total,
+    });
+    this.postJournal(store, 'MANUAL_JV', exp.id, `${voucherNumber} — ${input.category} (${exp.vendorOrPayee})`, lines);
+    this.recordAudit(store, auth.userId, 'EXPENSE_POSTED', 'OperatingExpense', exp.id, `${voucherNumber} (${exp.costCentre})`);
+    this.persistToDisk();
+    return exp;
+  }
+
+  listPurchaseReturns(tenantId: string): PurchaseReturnDto[] {
+    return this.getStore(tenantId).purchaseReturns;
+  }
+
+  createPurchaseReturn(auth: AuthContext, input: CreatePurchaseReturnRequest): PurchaseReturnDto {
+    const store = this.getStore(auth.tenantId);
+    const supplier = store.suppliers.find((s) => s.id === input.supplierId);
+    if (!supplier) throw new NotFoundException('Supplier not found');
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    if (!branch) throw new NotFoundException('Branch not found');
+    const item = store.items.find((i) => i.id === input.itemId);
+    if (!item) throw new NotFoundException('Item not found');
+    if (input.qty <= 0) throw new BadRequestException('Quantity must be positive');
+
+    const unitCost = BigInt(input.unitCostPaise || '0');
+    const base = unitCost * BigInt(Math.round(input.qty));
+    const gst = (base * BigInt(item.gstRateBps)) / 10000n;
+    const total = base + gst;
+
+    store.counters.pr += 1;
+    const debitNoteNumber = `DN-26-${String(store.counters.pr).padStart(4, '0')}`;
+    const pr: PurchaseReturnDto = {
+      id: randomUUID(),
+      debitNoteNumber,
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      branchId: branch.id,
+      itemId: item.id,
+      itemName: item.name,
+      qty: input.qty,
+      unitCostPaise: unitCost.toString(),
+      gstPaise: gst.toString(),
+      totalPaise: total.toString(),
+      reason: input.reason,
+      createdAt: new Date().toISOString(),
+    };
+    store.purchaseReturns.unshift(pr);
+
+    store.stockMovements.push({
+      id: randomUUID(),
+      branchId: branch.id,
+      branchName: branch.name,
+      itemId: item.id,
+      itemSku: item.sku,
+      itemName: item.name,
+      movementType: 'RETURN',
+      qtyDelta: -Math.abs(input.qty),
+      unitCostPaise: unitCost.toString(),
+      totalValuePaise: (-base).toString(),
+      sourceType: 'PURCHASE_RETURN',
+      sourceId: pr.id,
+      createdAt: new Date().toISOString(),
+    });
+
+    this.postJournal(store, 'MANUAL_JV', pr.id, `Purchase Return ${debitNoteNumber} to ${supplier.name}`, [
+      { accountCode: '2100', accountName: 'Accounts Payable (Debit Note)', debitPaise: total, creditPaise: 0n },
+      { accountCode: '1300', accountName: 'Inventory Asset (Stock Returned)', debitPaise: 0n, creditPaise: base },
+      ...(gst > 0n
+        ? [{ accountCode: '1210', accountName: 'Input GST Reversal', debitPaise: 0n, creditPaise: gst }]
+        : []),
+    ]);
+
+    this.recordAudit(store, auth.userId, 'DEBIT_NOTE_POSTED', 'PurchaseReturn', pr.id, `${debitNoteNumber} (${input.reason})`);
+    this.persistToDisk();
+    return pr;
+  }
+
+  listDispatchChallans(tenantId: string): DispatchChallanDto[] {
+    return this.getStore(tenantId).dispatchChallans;
+  }
+
+  createDispatchChallan(auth: AuthContext, input: CreateDispatchChallanRequest): DispatchChallanDto {
+    const store = this.getStore(auth.tenantId);
+    const inv = store.salesInvoices.find((i) => i.id === input.salesInvoiceId);
+    if (!inv) throw new NotFoundException('Sales invoice not found');
+
+    store.counters.dc += 1;
+    const challanNumber = `DC-26-${String(store.counters.dc).padStart(4, '0')}`;
+    const dc: DispatchChallanDto = {
+      id: randomUUID(),
+      challanNumber,
+      salesInvoiceId: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      customerName: inv.customerName,
+      branchId: inv.branchId,
+      carrierName: input.carrierName.trim(),
+      trackingNumber: input.trackingNumber.trim(),
+      vehicleNumber: input.vehicleNumber?.trim() || undefined,
+      ewayBillNumber: input.ewayBillNumber?.trim() || undefined,
+      status: 'DISPATCHED',
+      dispatchedAt: new Date().toISOString(),
+    };
+    store.dispatchChallans.unshift(dc);
+    this.recordAudit(store, auth.userId, 'DISPATCH_CREATED', 'DispatchChallan', dc.id, `${challanNumber} -> ${inv.invoiceNumber}`);
+    this.persistToDisk();
+    return dc;
+  }
+
+  markChallanDelivered(auth: AuthContext, challanId: string, podNotes?: string): DispatchChallanDto {
+    const store = this.getStore(auth.tenantId);
+    const dc = store.dispatchChallans.find((d) => d.id === challanId);
+    if (!dc) throw new NotFoundException('Dispatch Challan not found');
+    dc.status = 'DELIVERED';
+    dc.deliveredAt = new Date().toISOString();
+    dc.podNotes = podNotes?.trim() || 'Delivered & signed at customer gate';
+    this.recordAudit(store, auth.userId, 'POD_CONFIRMED', 'DispatchChallan', dc.id, dc.challanNumber);
+    this.persistToDisk();
+    return dc;
+  }
+
+  getUnifiedOperationsDesk(tenantId: string): UnifiedOpsItemDto[] {
+    const store = this.getStore(tenantId);
+    const board: UnifiedOpsItemDto[] = [];
+
+    for (const o of store.salesQuotesOrders) {
+      if (o.status === 'INVOICED' || o.status === 'CANCELLED') continue;
+      board.push({
+        id: `ops-so-${o.id}`,
+        refNumber: o.orderNumber,
+        flow: 'ORDER_TO_CASH',
+        partyName: o.customerName,
+        stageLabel: o.kind === 'QUOTE' ? 'Sales Quote Sent' : 'Confirmed Sales Order',
+        ownerRole: 'Sales / Billing',
+        amountPaise: o.totalPaise,
+        nextActionLabel: o.kind === 'QUOTE' ? 'Confirm / Convert to Bill' : 'Generate GST Bill',
+        targetTab: 'crm:orders',
+        updatedAt: o.createdAt,
+      });
+    }
+
+    for (const inv of store.salesInvoices) {
+      if (inv.status === 'CANCELLED') continue;
+      const challan = store.dispatchChallans.find((d) => d.salesInvoiceId === inv.id);
+      if (inv.paymentStatus !== 'PAID' || !challan || challan.status !== 'DELIVERED') {
+        board.push({
+          id: `ops-inv-${inv.id}`,
+          refNumber: inv.invoiceNumber,
+          flow: 'ORDER_TO_CASH',
+          partyName: inv.customerName,
+          stageLabel: !challan
+            ? 'Billed · Ready for Dispatch'
+            : challan.status === 'DISPATCHED'
+              ? `In Transit (${challan.challanNumber})`
+              : `Delivered · Payment ${inv.paymentStatus}`,
+          ownerRole: !challan ? 'Warehouse / Dispatch' : 'Accounts / Collections',
+          amountPaise: inv.totalPaise,
+          nextActionLabel: !challan ? 'Create Dispatch Challan' : 'Collect / View Bill',
+          targetTab: !challan ? 'ops-desk' : 'sales:register',
+          exceptionText: inv.paymentStatus === 'UNPAID' ? 'Payment Pending' : undefined,
+          updatedAt: inv.createdAt,
+        });
+      }
+    }
+
+    for (const po of store.purchaseOrders) {
+      if (po.status === 'RECEIVED' || po.status === 'CANCELLED') continue;
+      board.push({
+        id: `ops-po-${po.id}`,
+        refNumber: po.poNumber,
+        flow: 'PROCURE_TO_PAY',
+        partyName: po.supplierName,
+        stageLabel: po.status === 'PENDING_APPROVAL' ? 'Awaiting Owner Approval' : `PO ${po.status}`,
+        ownerRole: po.status === 'PENDING_APPROVAL' ? 'Owner / Director' : 'Warehouse / Receiving',
+        amountPaise: po.totalPaise,
+        nextActionLabel: po.status === 'PENDING_APPROVAL' ? 'Approve PO' : 'Receive Goods (GRN)',
+        targetTab: po.status === 'PENDING_APPROVAL' ? 'purchase-orders' : 'grn',
+        exceptionText: po.status === 'PENDING_APPROVAL' ? 'Approval Gate' : undefined,
+        updatedAt: po.createdAt,
+      });
+    }
+
+    return board.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  getProfitabilityReport(tenantId: string): ProfitabilityReportDto {
+    const store = this.getStore(tenantId);
+    const valByKey = new Map(
+      this.getStockValuation(tenantId).map((v) => [`${v.itemId}:${v.branchId}`, BigInt(v.avgUnitCostPaise || '0')]),
+    );
+    const skuMap = new Map<
+      string,
+      { itemId: string; sku: string; itemName: string; qtySold: number; rev: bigint; cogs: bigint }
+    >();
+    const custMap = new Map<
+      string,
+      { customerId: string; customerName: string; invoiceCount: number; rev: bigint; cogs: bigint }
+    >();
+
+    for (const inv of store.salesInvoices) {
+      if (inv.status === 'CANCELLED') continue;
+      let invCogs = 0n;
+      for (const ln of inv.lines) {
+        const unitCost = valByKey.get(`${ln.itemId}:${inv.branchId}`) ?? 0n;
+        const lineCogs = unitCost * BigInt(Math.round(ln.qty));
+        const lineRev = BigInt(ln.taxablePaise);
+        invCogs += lineCogs;
+
+        const existingSku = skuMap.get(ln.itemId) ?? {
+          itemId: ln.itemId,
+          sku: ln.itemSku,
+          itemName: ln.itemName,
+          qtySold: 0,
+          rev: 0n,
+          cogs: 0n,
+        };
+        existingSku.qtySold += ln.qty;
+        existingSku.rev += lineRev;
+        existingSku.cogs += lineCogs;
+        skuMap.set(ln.itemId, existingSku);
+      }
+
+      const existingCust = custMap.get(inv.customerId) ?? {
+        customerId: inv.customerId,
+        customerName: inv.customerName,
+        invoiceCount: 0,
+        rev: 0n,
+        cogs: 0n,
+      };
+      existingCust.invoiceCount += 1;
+      existingCust.rev += BigInt(inv.subtotalPaise);
+      existingCust.cogs += invCogs;
+      custMap.set(inv.customerId, existingCust);
+    }
+
+    const totalOperatingExpensePaise = store.operatingExpenses
+      .reduce((acc, e) => acc + BigInt(e.amountPaise), 0n)
+      .toString();
+
+    return {
+      skuProfitability: Array.from(skuMap.values()).map((r) => {
+        const gp = r.rev - r.cogs;
+        const marginPct = r.rev > 0n ? Number((gp * 10000n) / r.rev) / 100 : 0;
+        return {
+          itemId: r.itemId,
+          sku: r.sku,
+          itemName: r.itemName,
+          qtySold: r.qtySold,
+          revenuePaise: r.rev.toString(),
+          cogsPaise: r.cogs.toString(),
+          grossProfitPaise: gp.toString(),
+          marginPct,
+        };
+      }),
+      customerProfitability: Array.from(custMap.values()).map((c) => {
+        const gp = c.rev - c.cogs;
+        const marginPct = c.rev > 0n ? Number((gp * 10000n) / c.rev) / 100 : 0;
+        return {
+          customerId: c.customerId,
+          customerName: c.customerName,
+          invoiceCount: c.invoiceCount,
+          revenuePaise: c.rev.toString(),
+          cogsPaise: c.cogs.toString(),
+          grossProfitPaise: gp.toString(),
+          marginPct,
+        };
+      }),
+      totalOperatingExpensePaise,
+    };
+  }
+
+  // =========================================================================
+  // PREDICTIVE ANALYTICS, TARGETS, EOQ/ABC MODELS & STATEFUL AI AGENT
+  // =========================================================================
+
+  updateBusinessTargets(auth: AuthContext, patch: Partial<BusinessTargetDto>): BusinessTargetDto {
+    if (auth.role !== 'owner' && auth.role !== 'accounts_manager') {
+      throw new ForbiddenException('Only Owner or Accounts Manager can update business targets');
+    }
+    const store = this.getStore(auth.tenantId);
+    store.businessTargets = { ...store.businessTargets, ...patch };
+    this.recordAudit(
+      store,
+      auth.userId,
+      'TARGETS_UPDATED',
+      'BusinessTarget',
+      auth.tenantId,
+      `Monthly rev target: ${store.businessTargets.monthlyRevenueTargetPaise} p, Margin target: ${store.businessTargets.grossMarginTargetPct}%`,
+    );
+    this.persistToDisk();
+    return store.businessTargets;
+  }
+
+  getForecastAnalytics(tenantId: string): ForecastAnalyticsDto {
+    const store = this.getStore(tenantId);
+    const reports = this.getAccountingReports(tenantId);
+    const prof = this.getProfitabilityReport(tenantId);
+    const val = this.getStockValuation(tenantId);
+
+    const currentRev = BigInt(reports.profitAndLoss.salesRevenuePaise || '0');
+    const totalCogs = prof.skuProfitability.reduce((acc, r) => acc + BigInt(r.cogsPaise), 0n);
+    const totalSkuRev = prof.skuProfitability.reduce((acc, r) => acc + BigInt(r.revenuePaise), 0n);
+    const actualGrossMarginPct =
+      totalSkuRev > 0n ? Number(((totalSkuRev - totalCogs) * 10000n) / totalSkuRev) / 100 : 20.0;
+
+    // Weighted CRM pipeline uplift
+    const weightedPipeline = store.crmLeads
+      .filter((l) => l.stage !== 'LOST' && l.stage !== 'WON')
+      .reduce(
+        (acc, l) =>
+          acc + (BigInt(l.expectedValuePaise || '0') * BigInt(l.probabilityPct || 0)) / 100n,
+        0n,
+      );
+
+    // Linear regression over 3 historical baseline months + current live month
+    const baseInr = Math.max(180000, Number(currentRev) / 100 || 180000);
+    const histRevInr = [
+      Math.round(baseInr * 0.72),
+      Math.round(baseInr * 0.84),
+      Math.round(baseInr * 0.93),
+      Math.max(Math.round(Number(currentRev) / 100), Math.round(baseInr)),
+    ];
+    const n = histRevInr.length;
+    const sumX = (n * (n - 1)) / 2;
+    const sumY = histRevInr.reduce((a, b) => a + b, 0);
+    const sumXY = histRevInr.reduce((a, y, x) => a + x * y, 0);
+    const sumX2 = histRevInr.reduce((a, _y, x) => a + x * x, 0);
+    const denom = n * sumX2 - sumX * sumX;
+    const slope = denom !== 0 ? (n * sumXY - sumX * sumY) / denom : 0;
+    const intercept = (sumY - slope * sumX) / n;
+    const slopePct = histRevInr[0] > 0 ? Math.round((slope / histRevInr[0]) * 1000) / 10 : 8.5;
+
+    const targetRevPaise = store.businessTargets.monthlyRevenueTargetPaise;
+    const pipelineMonthlyBoostInr = Number(weightedPipeline) / 100 / 3;
+    const labels = ['Sep', 'Oct', 'Nov', 'Dec (Now)', 'Jan (Est)', 'Feb (Est)', 'Mar (Est)'];
+    const series = labels.map((label, idx) => {
+      const regValInr = Math.max(0, Math.round(intercept + slope * idx + (idx >= 4 ? pipelineMonthlyBoostInr * 0.45 : 0)));
+      const forecastPaise = String(regValInr * 100);
+      const cashInr = Math.round(regValInr * (actualGrossMarginPct / 100) - Number(prof.totalOperatingExpensePaise) / 100);
+      return {
+        label,
+        actualRevenuePaise: idx < 4 ? String(histRevInr[idx] * 100) : undefined,
+        forecastRevenuePaise: forecastPaise,
+        targetRevenuePaise: targetRevPaise,
+        projectedCashflowPaise: String(cashInr * 100),
+      };
+    });
+
+    const next30 = BigInt(series[4].forecastRevenuePaise);
+    const next90 = BigInt(series[4].forecastRevenuePaise) + BigInt(series[5].forecastRevenuePaise) + BigInt(series[6].forecastRevenuePaise);
+
+    // Cash runway
+    const cashBank = BigInt(reports.balanceSheet.cashAndBankPaise || '0');
+    const rawDaily = BigInt(prof.totalOperatingExpensePaise || '3500000') / 30n;
+    const dailyOpEx = rawDaily > 1000n ? rawDaily : 1000n;
+    const cashRunwayDays = cashBank > 0n ? Number(cashBank / dailyOpEx) : 45;
+
+    // ABC Classification + EOQ + Stockout Prediction
+    const totalStockVal = val.reduce((acc, r) => acc + BigInt(r.totalValuePaise), 0n);
+    const sortedVal = [...val].sort((a, b) => Number(BigInt(b.totalValuePaise) - BigInt(a.totalValuePaise)));
+    let runningShare = 0;
+    const inventoryForecast: InventoryForecastRowDto[] = sortedVal.map((row) => {
+      const share = totalStockVal > 0n ? Number((BigInt(row.totalValuePaise) * 10000n) / totalStockVal) / 100 : 0;
+      runningShare += share;
+      const abcClass: 'A' | 'B' | 'C' = runningShare <= 75 ? 'A' : runningShare <= 95 ? 'B' : 'C';
+
+      const soldQty = store.salesInvoices
+        .filter((s) => s.status !== 'CANCELLED')
+        .flatMap((s) => s.lines)
+        .filter((l) => l.itemId === row.itemId)
+        .reduce((a, l) => a + l.qty, 0);
+      const avgDailyDemand = Math.max(0.5, Math.round(((soldQty || 12) / 30) * 10) / 10);
+      const daysOfStockLeft = Math.round(row.qtyOnHand / avgDailyDemand);
+      // EOQ = sqrt((2 * annualDemand * orderCost) / holdingCostPerUnit)
+      const annualDemand = avgDailyDemand * 365;
+      const unitCostInr = Math.max(50, Number(row.avgUnitCostPaise || '25000') / 100);
+      const recommendedEoqQty = Math.max(
+        10,
+        Math.round(Math.sqrt((2 * annualDemand * 350) / (unitCostInr * 0.18))),
+      );
+      const stockoutRisk: 'HIGH' | 'MEDIUM' | 'LOW' =
+        daysOfStockLeft <= 20 ? 'HIGH' : daysOfStockLeft <= 45 ? 'MEDIUM' : 'LOW';
+
+      return {
+        itemId: row.itemId,
+        sku: row.sku,
+        itemName: row.name,
+        abcClass,
+        qtyOnHand: row.qtyOnHand,
+        avgDailyDemand,
+        daysOfStockLeft,
+        recommendedEoqQty,
+        stockoutRisk,
+      };
+    });
+
+    // ML / Statistical Recommendations
+    const recommendations: MlRecommendationDto[] = [];
+    const highRiskItem = inventoryForecast.find((i) => i.stockoutRisk !== 'LOW') ?? inventoryForecast[0];
+    if (highRiskItem) {
+      recommendations.push({
+        id: 'ml-eoq-reorder',
+        modelName: 'Smart Reorder',
+        confidencePct: 91,
+        title: `Reorder ${highRiskItem.recommendedEoqQty} units of ${highRiskItem.itemName}`,
+        rationale: `High-priority item selling ~${highRiskItem.avgDailyDemand} units/day (${highRiskItem.daysOfStockLeft} days of stock left).`,
+        expectedImpactText: 'Prevents stockout & keeps shelves balanced',
+        suggestedCommand: `Reorder ${highRiskItem.recommendedEoqQty} ${highRiskItem.itemName}`,
+      });
+    }
+
+    const revGapPaise = BigInt(targetRevPaise) - currentRev;
+    if (revGapPaise > 0n) {
+      recommendations.push({
+        id: 'ml-rev-target',
+        modelName: 'Sales Goal Tracker',
+        confidencePct: 86,
+        title: `Close ₹${(Number(revGapPaise) / 100).toLocaleString('en-IN')} gap to monthly goal`,
+        rationale: `Open enquiries & deals hold ₹${(Number(weightedPipeline) / 100).toLocaleString('en-IN')} in likely business. Converting active quotes puts next month near ₹${(Number(next30) / 100).toLocaleString('en-IN')}.`,
+        expectedImpactText: `+${slopePct}% monthly growth trend`,
+        suggestedCommand: `Create quote for Apollo City Hospital 15 Nitrile Gloves`,
+      });
+    }
+
+    recommendations.push({
+      id: 'ml-expense-ctrl',
+      modelName: 'Expense Watch',
+      confidencePct: 88,
+      title: 'Keep branch expenses within profit margin',
+      rationale: `Current Gross Margin is ${actualGrossMarginPct.toFixed(1)}% vs goal ${store.businessTargets.grossMarginTargetPct}%. Keep monthly expenses under ₹${(Number(store.businessTargets.maxOperatingExpensePaise) / 100).toLocaleString('en-IN')}.`,
+      expectedImpactText: 'Protects monthly net profit',
+      suggestedCommand: `Record electricity expense Adani Electricity 1500`,
+    });
+
+    return {
+      targets: store.businessTargets,
+      currentMonthRevenuePaise: currentRev.toString(),
+      projectedNext30DaysPaise: next30.toString(),
+      projectedNext90DaysPaise: next90.toString(),
+      regressionSlopePctPerMonth: slopePct,
+      weightedPipelinePaise: weightedPipeline.toString(),
+      actualGrossMarginPct,
+      actualOperatingExpensePaise: prof.totalOperatingExpensePaise,
+      cashRunwayDays,
+      series,
+      inventoryForecast,
+      recommendations,
+    };
+  }
+
+  listAiRuns(tenantId: string): AiActionRunDto[] {
+    return this.getStore(tenantId).aiRuns;
+  }
+
+  getAiRunStats(tenantId: string): AiActionStatsDto {
+    const runs = this.getStore(tenantId).aiRuns;
+    return {
+      totalRuns: runs.length,
+      executedCount: runs.filter((r) => r.status === 'EXECUTED').length,
+      proposedCount: runs.filter((r) => r.status === 'PROPOSED').length,
+      humanEditedCount: runs.filter((r) => r.actorType === 'HUMAN_EDITED').length,
+    };
+  }
+
+  proposeAiAction(
+    auth: AuthContext,
+    prompt: string,
+    autoExecute = false,
+  ): AiActionRunDto {
+    const store = this.getStore(auth.tenantId);
+    const p = prompt.trim();
+    const low = p.toLowerCase();
+    store.counters.ai += 1;
+    const runNumber = `AI-RUN-${String(store.counters.ai).padStart(4, '0')}`;
+
+    let actionType: AiActionType = 'CREATE_CRM_LEAD';
+    let summary = '';
+    let confidencePct = 89;
+    let payload: Record<string, string | number> = {};
+
+    const numMatch = p.match(/(?:₹|rs\.?|inr)?\s*(\d[\d,]*)/i);
+    const extractedNumber = numMatch ? Number(numMatch[1].replace(/,/g, '')) : 0;
+
+    if (low.includes('target')) {
+      actionType = 'UPDATE_TARGET';
+      const targetInr = extractedNumber >= 1000 ? extractedNumber : 500000;
+      summary = `Update monthly revenue target to ₹${targetInr.toLocaleString('en-IN')}`;
+      confidencePct = 94;
+      payload = { monthlyRevenueTargetInr: targetInr, grossMarginTargetPct: store.businessTargets.grossMarginTargetPct };
+    } else if (low.includes('expense') || low.includes('rent') || low.includes('electricity') || low.includes('fuel')) {
+      actionType = 'RECORD_EXPENSE';
+      const category = low.includes('rent')
+        ? 'RENT'
+        : low.includes('fuel')
+          ? 'FUEL'
+          : low.includes('freight')
+            ? 'FREIGHT'
+            : 'ELECTRICITY';
+      const amountInr = extractedNumber > 0 ? extractedNumber : 2500;
+      const vendor = p.replace(/record|expense|electricity|rent|fuel|freight|₹|\d[\d,]*/gi, '').trim() || 'Utility Vendor';
+      summary = `Post ${category} expense of ₹${amountInr.toLocaleString('en-IN')} (${vendor})`;
+      confidencePct = 91;
+      payload = { category, vendorOrPayee: vendor, amountInr, paymentMode: 'BANK' };
+    } else if (low.includes('reorder') || low.includes('purchase') || low.includes('po ')) {
+      actionType = 'CREATE_REORDER_PO';
+      const matchedItem = store.items.find((i) => low.includes(i.name.split(' ')[0].toLowerCase())) ?? store.items[0];
+      const qty = extractedNumber > 0 && extractedNumber < 5000 ? extractedNumber : 50;
+      summary = `Draft Purchase Order for ${qty} × ${matchedItem.name}`;
+      confidencePct = 92;
+      payload = {
+        supplierId: store.suppliers[0]?.id ?? '',
+        supplierName: store.suppliers[0]?.name ?? 'MedLine',
+        itemId: matchedItem.id,
+        itemName: matchedItem.name,
+        qty,
+        unitPriceInr: 240,
+      };
+    } else if (low.includes('quote') || low.includes('order')) {
+      actionType = 'CREATE_SALES_QUOTE';
+      const matchedCust = store.customers.find((c) => low.includes(c.name.split(' ')[0].toLowerCase())) ?? store.customers[0];
+      const matchedItem = store.items.find((i) => low.includes(i.name.split(' ')[0].toLowerCase())) ?? store.items[0];
+      const qty = extractedNumber > 0 && extractedNumber < 5000 ? extractedNumber : 10;
+      summary = `Create Sales Quote for ${matchedCust.name} (${qty} × ${matchedItem.name})`;
+      confidencePct = 90;
+      payload = {
+        customerId: matchedCust.id,
+        customerName: matchedCust.name,
+        itemId: matchedItem.id,
+        itemName: matchedItem.name,
+        qty,
+        unitPriceInr: 320,
+      };
+    } else if (low.includes('dispatch') || low.includes('challan')) {
+      actionType = 'CREATE_DISPATCH';
+      const latestInv = store.salesInvoices[0];
+      summary = latestInv
+        ? `Issue Dispatch Challan for ${latestInv.invoiceNumber} (${latestInv.customerName})`
+        : 'Issue Dispatch Challan for latest invoice';
+      confidencePct = 88;
+      payload = {
+        salesInvoiceId: latestInv?.id ?? '',
+        invoiceNumber: latestInv?.invoiceNumber ?? '',
+        carrierName: 'BlueDart Surface',
+        trackingNumber: `LR-${Math.floor(100000 + Math.random() * 900000)}`,
+      };
+    } else {
+      actionType = 'CREATE_CRM_LEAD';
+      const cleanName = p.replace(/^(add|create)\s+(lead|deal)\s*/i, '').replace(/(?:₹|rs\.?|inr)\s*[\d,]+/gi, '').trim() || 'Metro Care Hospital';
+      const expectedInr = extractedNumber >= 1000 ? extractedNumber : 85000;
+      summary = `Create CRM Lead "${cleanName}" (Est. ₹${expectedInr.toLocaleString('en-IN')})`;
+      confidencePct = 87;
+      payload = {
+        companyName: cleanName,
+        contactName: 'Purchase Manager',
+        phone: '+91 98200 00000',
+        city: 'Mumbai',
+        expectedInr,
+      };
+    }
+
+    const run: AiActionRunDto = {
+      id: randomUUID(),
+      runNumber,
+      actionType,
+      prompt: p,
+      summary,
+      status: 'PROPOSED',
+      actorType: 'DREAM_AI',
+      confidencePct,
+      payload,
+      createdAt: new Date().toISOString(),
+    };
+    store.aiRuns.unshift(run);
+    this.recordAudit(store, auth.userId, 'AI_ACTION_PROPOSED', 'AiActionRun', run.id, `${runNumber}: ${summary}`);
+    this.persistToDisk();
+
+    if (autoExecute) {
+      return this.executeAiRun(auth, run.id);
+    }
+    return run;
+  }
+
+  updateAiRunPayload(
+    auth: AuthContext,
+    runId: string,
+    payloadPatch: Record<string, string | number>,
+  ): AiActionRunDto {
+    const store = this.getStore(auth.tenantId);
+    const run = store.aiRuns.find((r) => r.id === runId);
+    if (!run) throw new NotFoundException('AI action run not found');
+    if (run.status === 'EXECUTED') {
+      throw new BadRequestException('Already executed AI runs cannot be edited');
+    }
+    run.payload = { ...run.payload, ...payloadPatch };
+    run.actorType = 'HUMAN_EDITED';
+    run.editedByUser = auth.userId;
+    this.recordAudit(store, auth.userId, 'AI_ACTION_HUMAN_EDITED', 'AiActionRun', run.id, run.runNumber);
+    this.persistToDisk();
+    return run;
+  }
+
+  executeAiRun(auth: AuthContext, runId: string): AiActionRunDto {
+    const store = this.getStore(auth.tenantId);
+    const run = store.aiRuns.find((r) => r.id === runId);
+    if (!run) throw new NotFoundException('AI action run not found');
+    if (run.status === 'EXECUTED') return run;
+
+    const branchId = store.branches[0]?.id ?? '';
+    const p = run.payload;
+    let resultRef = '';
+
+    if (run.actionType === 'CREATE_CRM_LEAD') {
+      const lead = this.createCrmLead(auth, {
+        companyName: String(p.companyName || 'New Prospect'),
+        contactName: String(p.contactName || 'Purchase Head'),
+        phone: String(p.phone || '+91 98200 00000'),
+        city: String(p.city || 'Mumbai'),
+        expectedValuePaise: String(Math.round(Number(p.expectedInr || 50000) * 100)),
+      });
+      resultRef = lead.code;
+    } else if (run.actionType === 'CREATE_SALES_QUOTE') {
+      const q = this.createSalesQuoteOrder(auth, {
+        kind: 'QUOTE',
+        customerId: String(p.customerId || store.customers[0]?.id),
+        branchId,
+        lines: [
+          {
+            itemId: String(p.itemId || store.items[0]?.id),
+            qty: Number(p.qty || 10),
+            unitPricePaise: String(Math.round(Number(p.unitPriceInr || 320) * 100)),
+            discountPct: 0,
+          },
+        ],
+      });
+      resultRef = q.orderNumber;
+    } else if (run.actionType === 'CREATE_REORDER_PO') {
+      const quote = this.createQuote(auth, {
+        supplierId: String(p.supplierId || store.suppliers[0]?.id),
+        quoteNumber: `AI-QT-${store.counters.ai}`,
+        validUntil: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
+        lines: [
+          {
+            itemId: String(p.itemId || store.items[0]?.id),
+            qty: Number(p.qty || 50),
+            unitPricePaise: String(Math.round(Number(p.unitPriceInr || 240) * 100)),
+          },
+        ],
+      });
+      this.approveQuote(auth, quote.id);
+      const po = this.createPoFromQuote(auth, { quoteId: quote.id, branchId });
+      resultRef = po.poNumber;
+    } else if (run.actionType === 'RECORD_EXPENSE') {
+      const exp = this.createOperatingExpense(auth, {
+        category: (String(p.category || 'ELECTRICITY') as OperatingExpenseDto['category']),
+        branchId,
+        vendorOrPayee: String(p.vendorOrPayee || 'Utility Vendor'),
+        amountPaise: String(Math.round(Number(p.amountInr || 1000) * 100)),
+        gstPaise: '0',
+        paymentMode: (String(p.paymentMode || 'BANK') as 'BANK' | 'CASH' | 'UPI' | 'PAYABLE'),
+      });
+      resultRef = exp.voucherNumber;
+    } else if (run.actionType === 'CREATE_DISPATCH') {
+      const invId = String(p.salesInvoiceId || store.salesInvoices[0]?.id || '');
+      if (!invId) throw new BadRequestException('No sales invoice available to dispatch');
+      const dc = this.createDispatchChallan(auth, {
+        salesInvoiceId: invId,
+        carrierName: String(p.carrierName || 'BlueDart Surface'),
+        trackingNumber: String(p.trackingNumber || `LR-${Date.now().toString().slice(-6)}`),
+      });
+      resultRef = dc.challanNumber;
+    } else if (run.actionType === 'UPDATE_TARGET') {
+      this.updateBusinessTargets(auth, {
+        monthlyRevenueTargetPaise: String(Math.round(Number(p.monthlyRevenueTargetInr || 500000) * 100)),
+        grossMarginTargetPct: Number(p.grossMarginTargetPct || 22),
+      });
+      resultRef = 'TARGETS';
+    }
+
+    run.status = 'EXECUTED';
+    run.resultRef = resultRef;
+    run.executedAt = new Date().toISOString();
+    this.recordAudit(
+      store,
+      auth.userId,
+      'AI_ACTION_EXECUTED',
+      'AiActionRun',
+      run.id,
+      `${run.runNumber} (${run.actorType}) -> ${resultRef}`,
+    );
+    this.persistToDisk();
+    return run;
+  }
+
+  rejectAiRun(auth: AuthContext, runId: string): AiActionRunDto {
+    const store = this.getStore(auth.tenantId);
+    const run = store.aiRuns.find((r) => r.id === runId);
+    if (!run) throw new NotFoundException('AI action run not found');
+    run.status = 'REJECTED';
+    this.recordAudit(store, auth.userId, 'AI_ACTION_REJECTED', 'AiActionRun', run.id, run.runNumber);
+    this.persistToDisk();
+    return run;
+  }
+
+  getCustomerItemPriceHistory(
+    tenantId: string,
+    customerId: string,
+    itemId: string,
+  ): CustomerItemPriceHistoryDto {
+    const store = this.getStore(tenantId);
+    const customer = store.customers.find((c) => c.id === customerId);
+    const item = store.items.find((i) => i.id === itemId);
+    const history: CustomerItemPriceHistoryDto['history'] = [];
+
+    for (const inv of store.salesInvoices) {
+      if (inv.status === 'CANCELLED' || inv.customerId !== customerId) continue;
+      for (const ln of inv.lines) {
+        if (ln.itemId !== itemId) continue;
+        history.push({
+          invoiceNumber: inv.invoiceNumber,
+          date: inv.invoiceDate,
+          qty: ln.qty,
+          ratePaise: ln.unitPricePaise,
+          discountPct: (ln.discountBps ?? 0) / 100,
+        });
+      }
+    }
+
+    const latest = history[0];
+    return {
+      customerId,
+      customerName: customer?.name ?? 'Customer',
+      itemId,
+      itemName: item?.name ?? 'Item',
+      lastRatePaise: latest?.ratePaise ?? item?.sellingPricePaise,
+      lastDiscountPct: latest?.discountPct ?? 0,
+      lastInvoiceNumber: latest?.invoiceNumber,
+      lastSoldDate: latest?.date,
+      history: history.slice(0, 5),
+    };
+  }
+
+  listPinboardNotes(tenantId: string): PinboardNoteDto[] {
+    return this.getStore(tenantId).pinboardNotes;
+  }
+
+  createPinboardNote(auth: AuthContext, input: CreatePinboardNoteRequest): PinboardNoteDto {
+    const store = this.getStore(auth.tenantId);
+    const note: PinboardNoteDto = {
+      id: randomUUID(),
+      title: input.title.trim() || 'Business Note',
+      body: input.body.trim(),
+      tag: input.tag ?? 'IDEA',
+      color: input.color ?? 'amber',
+      x: input.x ?? 40 + (store.pinboardNotes.length % 3) * 260,
+      y: input.y ?? 40 + Math.floor(store.pinboardNotes.length / 3) * 180,
+      updatedAt: new Date().toISOString(),
+    };
+    store.pinboardNotes.unshift(note);
+    this.persistToDisk();
+    return note;
+  }
+
+  updatePinboardNote(
+    auth: AuthContext,
+    noteId: string,
+    patch: UpdatePinboardNoteRequest,
+  ): PinboardNoteDto {
+    const store = this.getStore(auth.tenantId);
+    const note = store.pinboardNotes.find((n) => n.id === noteId);
+    if (!note) throw new NotFoundException('Pinboard note not found');
+    if (patch.title !== undefined) note.title = patch.title.trim();
+    if (patch.body !== undefined) note.body = patch.body.trim();
+    if (patch.tag !== undefined) note.tag = patch.tag;
+    if (patch.color !== undefined) note.color = patch.color;
+    if (patch.x !== undefined) note.x = patch.x;
+    if (patch.y !== undefined) note.y = patch.y;
+    note.updatedAt = new Date().toISOString();
+    this.persistToDisk();
+    return note;
+  }
+
+  deletePinboardNote(auth: AuthContext, noteId: string): { deleted: boolean } {
+    const store = this.getStore(auth.tenantId);
+    const idx = store.pinboardNotes.findIndex((n) => n.id === noteId);
+    if (idx === -1) throw new NotFoundException('Pinboard note not found');
+    store.pinboardNotes.splice(idx, 1);
+    this.persistToDisk();
+    return { deleted: true };
+  }
+
+  listNotifications(tenantId: string): NotificationItemDto[] {
+    const store = this.getStore(tenantId);
+    const list: NotificationItemDto[] = [];
+    const now = new Date().toISOString();
+
+    for (const po of store.purchaseOrders) {
+      if (po.status === 'PENDING_APPROVAL') {
+        list.push({
+          id: `notif-po-${po.id}`,
+          severity: 'URGENT',
+          category: 'APPROVAL',
+          title: `PO Approval Needed: ${po.poNumber}`,
+          detail: `${po.supplierName} — ₹${(Number(po.totalPaise) / 100).toLocaleString('en-IN')}`,
+          targetTab: 'purchase-orders',
+          createdAt: po.createdAt,
+        });
+      }
+    }
+
+    for (const inv of store.salesInvoices) {
+      if (inv.status !== 'CANCELLED' && inv.paymentStatus !== 'PAID') {
+        const due = BigInt(inv.totalPaise) - BigInt(inv.paidPaise || '0');
+        list.push({
+          id: `notif-ar-${inv.id}`,
+          severity: 'WARNING',
+          category: 'PAYMENT',
+          title: `Payment Pending: ${inv.invoiceNumber}`,
+          detail: `${inv.customerName} owes ₹${(Number(due) / 100).toLocaleString('en-IN')}`,
+          targetTab: 'sales:register',
+          createdAt: inv.createdAt,
+        });
+      }
+    }
+
+    for (const b of store.batchLots) {
+      if (b.qtyRemaining > 0 && b.daysToExpiry <= 90) {
+        list.push({
+          id: `notif-fefo-${b.id}`,
+          severity: b.daysToExpiry <= 45 ? 'URGENT' : 'WARNING',
+          category: 'STOCK',
+          title: `Expiring Batch: ${b.batchNumber}`,
+          detail: `${b.itemName} (${b.qtyRemaining} units left, ${b.daysToExpiry} days to expiry)`,
+          targetTab: 'stock',
+          createdAt: now,
+        });
+      }
+    }
+
+    for (const lead of store.crmLeads) {
+      if (lead.stage === 'NEGOTIATION') {
+        list.push({
+          id: `notif-crm-${lead.id}`,
+          severity: 'INFO',
+          category: 'CRM',
+          title: `Follow Up Deal: ${lead.companyName}`,
+          detail: `${lead.code} · Est. ₹${(Number(lead.expectedValuePaise) / 100).toLocaleString('en-IN')} · Due ${lead.nextFollowUpDate}`,
+          targetTab: 'crm',
+          createdAt: lead.createdAt,
+        });
+      }
+    }
+
+    return list;
   }
 
   // =========================================================================
@@ -3178,6 +4215,66 @@ ${voucherBlocks}
         requireHsnOnInvoice: true,
         defaultPaymentTermsDays: 30,
       },
+      businessTargets: {
+        monthlyRevenueTargetPaise: '25000000', // ₹2,50,000
+        grossMarginTargetPct: 22,
+        maxOperatingExpensePaise: '6000000', // ₹60,000
+        targetCollectionDays: 21,
+      },
+      aiRuns: [],
+      pinboardNotes: [
+        {
+          id: '00000000-0000-0000-0000-000000000801',
+          title: 'Nanavati Annual Rate Contract',
+          body: 'Quote ₹305/box on Nitrile Gloves if order >= 200 boxes before Friday.',
+          tag: 'DEAL',
+          color: 'purple',
+          x: 36,
+          y: 36,
+          updatedAt: now,
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000802',
+          title: 'Check MedLine Freight Discount',
+          body: 'Ask MedLine Healthcare for 2% freight rebate on POs above ₹50,000.',
+          tag: 'SUPPLIER',
+          color: 'amber',
+          x: 320,
+          y: 36,
+          updatedAt: now,
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000803',
+          title: 'Q1 Hospital Outreach Goal',
+          body: 'Add 5 new diagnostic clinics in Pune & Thane with 21-day credit limit.',
+          tag: 'TARGET',
+          color: 'green',
+          x: 604,
+          y: 36,
+          updatedAt: now,
+        },
+      ],
+      operatingExpenses: [
+        {
+          id: '00000000-0000-0000-0000-000000000701',
+          voucherNumber: 'EXP-26-0001',
+          category: 'RENT',
+          branchId: branchHq.id,
+          branchName: branchHq.name,
+          costCentre: 'MUM-HQ',
+          vendorOrPayee: 'Andheri Industrial Estate Trust',
+          billRef: 'RENT-DEC-26',
+          expenseDate: '2026-12-01',
+          amountPaise: '3500000',
+          gstPaise: '630000',
+          totalPaise: '4130000',
+          paymentMode: 'BANK',
+          notes: 'Monthly godown & dispatch bay rent',
+          createdAt: now,
+        },
+      ],
+      purchaseReturns: [],
+      dispatchChallans: [],
       journals: [],
       auditLogs: [
         {
@@ -3191,7 +4288,7 @@ ${voucherBlocks}
         },
       ],
       idempotencyCache: new Map(),
-      counters: { po: 2, grn: 1, jv: 0, inv: 0, crm: 3, so: 1 },
+      counters: { po: 2, grn: 1, jv: 0, inv: 0, crm: 3, so: 1, exp: 1, pr: 0, dc: 0, ai: 0 },
     };
 
     // Post initial balanced journals for seeded GRN & Landed Cost

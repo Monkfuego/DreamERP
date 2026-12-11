@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Module, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Module, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type {
   CreateSalesInvoiceRequest,
   CreditNoteRequest,
@@ -82,6 +82,15 @@ export class SalesController {
     @Body() body: CreditNoteRequest,
   ) {
     return this.erp.createCreditNote(req.auth, id, body);
+  }
+
+  @Get('price-history')
+  getCustomerItemPriceHistory(
+    @Req() req: { auth: AuthContext },
+    @Query('customerId') customerId: string,
+    @Query('itemId') itemId: string,
+  ) {
+    return this.erp.getCustomerItemPriceHistory(req.auth.tenantId, customerId, itemId);
   }
 }
 
