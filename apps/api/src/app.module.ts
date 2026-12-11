@@ -9,6 +9,8 @@ import { AccountingModule } from './modules/accounting/accounting.module';
 import { ReportingModule } from './modules/reporting/reporting.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { SyncModule } from './modules/sync/sync.module';
+import { CrmModule } from './modules/crm/crm.module';
+import { AiModule } from './modules/ai/ai.module';
 
 @Controller('health')
 class HealthController {
@@ -30,6 +32,8 @@ class HealthController {
     ReportingModule,
     SalesModule,
     SyncModule,
+    CrmModule,
+    AiModule,
   ],
   controllers: [HealthController],
 })

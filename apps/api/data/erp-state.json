@@ -134,7 +134,7 @@
         "phone": "+91 22 6120 4400",
         "city": "Mumbai",
         "creditLimitPaise": "25000000",
-        "outstandingPaise": "105280"
+        "outstandingPaise": "642880"
       },
       {
         "id": "00000000-0000-0000-0000-000000000202",
@@ -153,6 +153,15 @@
         "gstin": "27AADCS7741P1Z1",
         "phone": "+91 22 2890 1122",
         "city": "Thane",
+        "creditLimitPaise": "15000000",
+        "outstandingPaise": "0"
+      },
+      {
+        "id": "0639fca6-332c-4f49-aee9-09253220d335",
+        "code": "CUST-NANA4",
+        "name": "Nanavati Super Specialty Hospital",
+        "gstin": "27AAACN4412M1Z8",
+        "city": "Mumbai",
         "creditLimitPaise": "15000000",
         "outstandingPaise": "0"
       }
@@ -202,6 +211,41 @@
       }
     ],
     "quotes": [
+      {
+        "id": "7a722f50-6d8c-4f50-beea-d4a01c355f8e",
+        "supplierId": "00000000-0000-0000-0000-000000000021",
+        "supplierName": "MedLine Healthcare Pvt Ltd",
+        "quoteNumber": "QT-2026-881",
+        "version": 1,
+        "status": "SUBMITTED",
+        "leadTimeDays": 4,
+        "freightTerms": "Extracted (Human Verified)",
+        "extractedByAi": false,
+        "lines": [
+          {
+            "id": "e3b5cbe6-47dd-42a2-b03f-db59b814559f",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "qty": 100,
+            "unitPricePaise": "23800",
+            "gstRateBps": 1200
+          },
+          {
+            "id": "9d9f4701-ae0d-4da0-9bd2-c7cf1fb1ae86",
+            "itemId": "00000000-0000-0000-0000-000000000032",
+            "itemSku": "SURG-CAN-20G",
+            "itemName": "IV Cannula 20G with Wings (Pack/50)",
+            "qty": 50,
+            "unitPricePaise": "47000",
+            "gstRateBps": 1200
+          }
+        ],
+        "totalBasePaise": "4730000",
+        "estimatedFreightPaise": "0",
+        "totalLandedPaise": "4730000",
+        "createdAt": "2026-12-11T09:10:43.819Z"
+      },
       {
         "id": "00000000-0000-0000-0000-000000000041",
         "supplierId": "00000000-0000-0000-0000-000000000021",
@@ -395,6 +439,51 @@
     ],
     "stockMovements": [
       {
+        "id": "8bc785b5-a140-4e08-818d-d1d54b6abda4",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000031",
+        "itemSku": "SURG-GLV-NIT-M",
+        "itemName": "Nitrile Examination Gloves (Box/100)",
+        "movementType": "ISSUE",
+        "qtyDelta": -10,
+        "unitCostPaise": "25434",
+        "totalValuePaise": "-254340",
+        "sourceType": "SALES_ORDER",
+        "sourceId": "8b2decad-a14c-4c60-aa51-b1ac4cb117aa",
+        "createdAt": "2026-12-11T07:49:08.101Z"
+      },
+      {
+        "id": "f07fa9e8-73aa-4b87-bada-cbee81b01689",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000031",
+        "itemSku": "SURG-GLV-NIT-M",
+        "itemName": "Nitrile Examination Gloves (Box/100)",
+        "movementType": "ISSUE",
+        "qtyDelta": -5,
+        "unitCostPaise": "25434",
+        "totalValuePaise": "-127170",
+        "sourceType": "SALES_ORDER",
+        "sourceId": "0b5cab2a-0634-4d84-a54b-900144f52c7a",
+        "createdAt": "2026-12-11T07:34:11.762Z"
+      },
+      {
+        "id": "4bd81114-8698-48c5-bd46-c410b8d13f97",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "itemId": "00000000-0000-0000-0000-000000000031",
+        "itemSku": "SURG-GLV-NIT-M",
+        "itemName": "Nitrile Examination Gloves (Box/100)",
+        "movementType": "ISSUE",
+        "qtyDelta": -5,
+        "unitCostPaise": "25434",
+        "totalValuePaise": "-127170",
+        "sourceType": "SALES_ORDER",
+        "sourceId": "43bd30f7-6731-4765-a7b0-7a8dd0b28053",
+        "createdAt": "2026-12-10T14:49:27.258Z"
+      },
+      {
         "id": "50c259ed-1e39-4c9c-b43b-62b4b8de138d",
         "branchId": "00000000-0000-0000-0000-000000000011",
         "branchName": "Mumbai Andheri Hub",
@@ -555,6 +644,108 @@
     ],
     "salesInvoices": [
       {
+        "id": "8b2decad-a14c-4c60-aa51-b1ac4cb117aa",
+        "invoiceNumber": "INV-26-0004",
+        "invoiceDate": "2026-12-11",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "customerId": "00000000-0000-0000-0000-000000000201",
+        "customerName": "Apollo City Hospital & Trauma",
+        "customerGstin": "27AAACA8821B1Z9",
+        "placeOfSupply": "27 — Mumbai",
+        "subtotalPaise": "320000",
+        "gstPaise": "38400",
+        "totalPaise": "358400",
+        "paidPaise": "0",
+        "paymentStatus": "UNPAID",
+        "status": "POSTED",
+        "lines": [
+          {
+            "id": "1d5cee39-a30d-4965-a49a-02c1cfc14128",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "hsnCode": "40151900",
+            "qty": 10,
+            "unitPricePaise": "32000",
+            "discountBps": 0,
+            "gstRateBps": 1200,
+            "taxablePaise": "320000",
+            "gstPaise": "38400",
+            "lineTotalPaise": "358400"
+          }
+        ],
+        "createdAt": "2026-12-11T07:49:08.101Z"
+      },
+      {
+        "id": "0b5cab2a-0634-4d84-a54b-900144f52c7a",
+        "invoiceNumber": "INV-26-0003",
+        "invoiceDate": "2026-12-11",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "customerId": "00000000-0000-0000-0000-000000000201",
+        "customerName": "Apollo City Hospital & Trauma",
+        "customerGstin": "27AAACA8821B1Z9",
+        "placeOfSupply": "27 — Mumbai",
+        "subtotalPaise": "160000",
+        "gstPaise": "19200",
+        "totalPaise": "179200",
+        "paidPaise": "0",
+        "paymentStatus": "UNPAID",
+        "status": "POSTED",
+        "lines": [
+          {
+            "id": "adc4342b-8d47-49e8-adc5-2b7efcb001d0",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "hsnCode": "40151900",
+            "qty": 5,
+            "unitPricePaise": "32000",
+            "discountBps": 0,
+            "gstRateBps": 1200,
+            "taxablePaise": "160000",
+            "gstPaise": "19200",
+            "lineTotalPaise": "179200"
+          }
+        ],
+        "createdAt": "2026-12-11T07:34:11.761Z"
+      },
+      {
+        "id": "43bd30f7-6731-4765-a7b0-7a8dd0b28053",
+        "invoiceNumber": "INV-26-0002",
+        "invoiceDate": "2026-12-10",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "branchName": "Mumbai Andheri Hub",
+        "customerId": "00000000-0000-0000-0000-000000000201",
+        "customerName": "Apollo City Hospital & Trauma",
+        "customerGstin": "27AAACA8821B1Z9",
+        "placeOfSupply": "27 — Mumbai",
+        "subtotalPaise": "160000",
+        "gstPaise": "19200",
+        "totalPaise": "179200",
+        "paidPaise": "179200",
+        "paymentStatus": "PAID",
+        "status": "POSTED",
+        "lines": [
+          {
+            "id": "f77eeb18-dafc-47a2-840f-a25dbd3daa28",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "hsnCode": "40151900",
+            "qty": 5,
+            "unitPricePaise": "32000",
+            "discountBps": 0,
+            "gstRateBps": 1200,
+            "taxablePaise": "160000",
+            "gstPaise": "19200",
+            "lineTotalPaise": "179200"
+          }
+        ],
+        "createdAt": "2026-12-10T14:49:27.258Z"
+      },
+      {
         "id": "34cf6f5a-53c7-4abd-91ff-38c6c8db88c3",
         "invoiceNumber": "INV-26-0001",
         "invoiceDate": "2026-12-10",
@@ -632,7 +823,222 @@
         "daysToExpiry": 1025
       }
     ],
+    "crmLeads": [
+      {
+        "id": "00000000-0000-0000-0000-000000000501",
+        "code": "DEAL-26-001",
+        "companyName": "Nanavati Super Specialty Hospital",
+        "contactName": "Dr. Rohan Kulkarni",
+        "phone": "+91 98204 55120",
+        "email": "purchase@nanavatihealth.in",
+        "city": "Mumbai",
+        "gstin": "27AAACN4412M1Z8",
+        "source": "REFERRAL",
+        "stage": "NEGOTIATION",
+        "expectedValuePaise": "18500000",
+        "probabilityPct": 80,
+        "nextFollowUpDate": "2026-12-12",
+        "assignedTo": "owner@dreamerp.local",
+        "notes": "Annual rate contract for Nitrile Gloves & IV Cannula",
+        "createdAt": "2026-12-11T07:47:45.308Z",
+        "convertedCustomerId": "0639fca6-332c-4f49-aee9-09253220d335"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000502",
+        "code": "DEAL-26-002",
+        "companyName": "Ruby Hall Clinic Pune",
+        "contactName": "Sneha Deshmukh",
+        "phone": "+91 98220 77411",
+        "city": "Pune",
+        "source": "INDIAMART",
+        "stage": "QUALIFIED",
+        "expectedValuePaise": "9200000",
+        "probabilityPct": 40,
+        "nextFollowUpDate": "2026-12-14",
+        "assignedTo": "sales@dreamerp.local",
+        "notes": "Requested sample pack of Sterile Gauze Swabs",
+        "createdAt": "2026-12-11T07:47:45.308Z"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000503",
+        "code": "DEAL-26-003",
+        "companyName": "Jupiter Hospital Thane",
+        "contactName": "Vikram Joshi",
+        "phone": "+91 98192 33001",
+        "city": "Thane",
+        "gstin": "27AAACJ8821B1Z2",
+        "source": "WHATSAPP",
+        "stage": "NEW",
+        "expectedValuePaise": "6400000",
+        "probabilityPct": 20,
+        "nextFollowUpDate": "2026-12-13",
+        "assignedTo": "sales@dreamerp.local",
+        "createdAt": "2026-12-11T07:47:45.308Z"
+      }
+    ],
+    "salesQuotesOrders": [
+      {
+        "id": "00000000-0000-0000-0000-000000000601",
+        "orderNumber": "SQ-26-0001",
+        "kind": "ORDER",
+        "status": "INVOICED",
+        "customerId": "00000000-0000-0000-0000-000000000201",
+        "customerName": "Apollo City Hospital & Trauma",
+        "customerGstin": "27AAACA8821B1Z9",
+        "branchId": "00000000-0000-0000-0000-000000000011",
+        "validUntil": "2026-12-25",
+        "subtotalPaise": "320000",
+        "gstPaise": "38400",
+        "totalPaise": "358400",
+        "notes": "Repeat monthly consumables quote",
+        "createdAt": "2026-12-11T07:47:45.308Z",
+        "lines": [
+          {
+            "id": "fba4163b-4d5d-42f1-a481-dc029e50c98c",
+            "itemId": "00000000-0000-0000-0000-000000000031",
+            "itemSku": "SURG-GLV-NIT-M",
+            "itemName": "Nitrile Examination Gloves (Box/100)",
+            "hsnCode": "40151900",
+            "qty": 10,
+            "unitPricePaise": "32000",
+            "discountPct": 0,
+            "gstRateBps": 1200,
+            "lineTotalPaise": "358400"
+          }
+        ],
+        "linkedInvoiceId": "8b2decad-a14c-4c60-aa51-b1ac4cb117aa",
+        "linkedInvoiceNumber": "INV-26-0004"
+      }
+    ],
+    "policySettings": {
+      "poAutoApprovalLimitPaise": "5000000",
+      "maxSalesDiscountPct": 12,
+      "creditLimitMode": "BLOCK",
+      "requireHsnOnInvoice": true,
+      "defaultPaymentTermsDays": 30
+    },
     "journals": [
+      {
+        "id": "f25501ab-5967-4b66-9268-f060def191d7",
+        "entryNumber": "JV-2026-0007",
+        "postingDate": "2026-12-11",
+        "sourceType": "SALES_INVOICE",
+        "sourceId": "8b2decad-a14c-4c60-aa51-b1ac4cb117aa",
+        "narration": "Sales Tax Invoice INV-26-0004 — Apollo City Hospital & Trauma",
+        "lines": [
+          {
+            "id": "14719536-ac3c-4b1f-938a-9b01c0e717d8",
+            "accountCode": "1200",
+            "accountName": "Accounts Receivable — Apollo City Hospital & Trauma",
+            "debitPaise": "358400",
+            "creditPaise": "0"
+          },
+          {
+            "id": "db305b7b-acfd-43e5-ba93-415ec4a636d1",
+            "accountCode": "4000",
+            "accountName": "Sales Revenue",
+            "debitPaise": "0",
+            "creditPaise": "320000"
+          },
+          {
+            "id": "a11b36f2-095d-4107-ba15-6300c703c01c",
+            "accountCode": "2210",
+            "accountName": "Output GST Payable",
+            "debitPaise": "0",
+            "creditPaise": "38400"
+          }
+        ],
+        "createdAt": "2026-12-11T07:49:08.101Z"
+      },
+      {
+        "id": "9ab71ba1-96b5-44c3-bdf9-16e4d9a74798",
+        "entryNumber": "JV-2026-0006",
+        "postingDate": "2026-12-11",
+        "sourceType": "SALES_INVOICE",
+        "sourceId": "0b5cab2a-0634-4d84-a54b-900144f52c7a",
+        "narration": "Sales Tax Invoice INV-26-0003 — Apollo City Hospital & Trauma",
+        "lines": [
+          {
+            "id": "c07a6fdd-05ab-407d-bdf8-fc314f23a74a",
+            "accountCode": "1200",
+            "accountName": "Accounts Receivable — Apollo City Hospital & Trauma",
+            "debitPaise": "179200",
+            "creditPaise": "0"
+          },
+          {
+            "id": "cb44c8e8-55ff-487b-9978-a8fbed0d85b5",
+            "accountCode": "4000",
+            "accountName": "Sales Revenue",
+            "debitPaise": "0",
+            "creditPaise": "160000"
+          },
+          {
+            "id": "b93f4302-9148-4d35-b4e8-01d165795490",
+            "accountCode": "2210",
+            "accountName": "Output GST Payable",
+            "debitPaise": "0",
+            "creditPaise": "19200"
+          }
+        ],
+        "createdAt": "2026-12-11T07:34:11.762Z"
+      },
+      {
+        "id": "a5ec57ab-32ac-4d21-8a0c-011abc430a53",
+        "entryNumber": "JV-2026-0005",
+        "postingDate": "2026-12-10",
+        "sourceType": "PAYMENT",
+        "sourceId": "43bd30f7-6731-4765-a7b0-7a8dd0b28053",
+        "narration": "Customer Receipt RCPT-80122 against INV-26-0002",
+        "lines": [
+          {
+            "id": "35ccfd91-f404-43e1-8ce6-b1ec706064d8",
+            "accountCode": "1110",
+            "accountName": "Bank / Cash Account",
+            "debitPaise": "179200",
+            "creditPaise": "0"
+          },
+          {
+            "id": "5a650125-0df0-41ba-8d40-187f29a95841",
+            "accountCode": "1200",
+            "accountName": "Accounts Receivable — Apollo City Hospital & Trauma",
+            "debitPaise": "0",
+            "creditPaise": "179200"
+          }
+        ],
+        "createdAt": "2026-12-10T14:54:40.135Z"
+      },
+      {
+        "id": "0a9ede23-9632-4fa1-9b32-c7195700314d",
+        "entryNumber": "JV-2026-0004",
+        "postingDate": "2026-12-10",
+        "sourceType": "SALES_INVOICE",
+        "sourceId": "43bd30f7-6731-4765-a7b0-7a8dd0b28053",
+        "narration": "Sales Tax Invoice INV-26-0002 — Apollo City Hospital & Trauma",
+        "lines": [
+          {
+            "id": "474faf0f-8a90-4e3f-a84e-ca401a91f690",
+            "accountCode": "1200",
+            "accountName": "Accounts Receivable — Apollo City Hospital & Trauma",
+            "debitPaise": "179200",
+            "creditPaise": "0"
+          },
+          {
+            "id": "6113a7ca-a545-4a64-a0b9-1ca6c9d71e71",
+            "accountCode": "4000",
+            "accountName": "Sales Revenue",
+            "debitPaise": "0",
+            "creditPaise": "160000"
+          },
+          {
+            "id": "16d0aaf1-64ca-4c76-9945-6ea70d245c72",
+            "accountCode": "2210",
+            "accountName": "Output GST Payable",
+            "debitPaise": "0",
+            "creditPaise": "19200"
+          }
+        ],
+        "createdAt": "2026-12-10T14:49:27.258Z"
+      },
       {
         "id": "719a7c0d-7661-4b91-864f-3d3f0321dde5",
         "entryNumber": "JV-2026-0003",
@@ -718,6 +1124,59 @@
     ],
     "auditLogs": [
       {
+        "id": "cd729e3a-0aff-40fe-b3b1-1791dd67d54e",
+        "actorId": "00000000-0000-0000-0000-000000000102",
+        "action": "QUOTE_CAPTURED",
+        "entityType": "SupplierQuote",
+        "entityId": "7a722f50-6d8c-4f50-beea-d4a01c355f8e",
+        "createdAt": "2026-12-11T09:10:43.819Z"
+      },
+      {
+        "id": "91977eb7-529c-4dbc-a1ac-e1ced5aac68d",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "SALES_INVOICE_POSTED",
+        "entityType": "SalesInvoice",
+        "entityId": "8b2decad-a14c-4c60-aa51-b1ac4cb117aa",
+        "reason": "INV-26-0004",
+        "createdAt": "2026-12-11T07:49:08.101Z"
+      },
+      {
+        "id": "a72c6a1b-d97b-4c88-ba95-c548a09cd88f",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "CRM_CONVERTED_TO_CUSTOMER",
+        "entityType": "Customer",
+        "entityId": "0639fca6-332c-4f49-aee9-09253220d335",
+        "reason": "Converted DEAL-26-001 to CUST-NANA4",
+        "createdAt": "2026-12-11T07:48:47.942Z"
+      },
+      {
+        "id": "b96a5538-5526-4f9e-9ae3-459829f01f92",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "SALES_INVOICE_POSTED",
+        "entityType": "SalesInvoice",
+        "entityId": "0b5cab2a-0634-4d84-a54b-900144f52c7a",
+        "reason": "INV-26-0003",
+        "createdAt": "2026-12-11T07:34:11.762Z"
+      },
+      {
+        "id": "e05bfe5c-dd85-4df4-87d5-c5fddf3ada82",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "SALES_PAYMENT_RECEIVED",
+        "entityType": "SalesInvoice",
+        "entityId": "43bd30f7-6731-4765-a7b0-7a8dd0b28053",
+        "reason": "RCPT-80122 (179200 p)",
+        "createdAt": "2026-12-10T14:54:40.136Z"
+      },
+      {
+        "id": "04bc48a5-aa7d-4cd3-8075-1bd3f694452f",
+        "actorId": "00000000-0000-0000-0000-000000000101",
+        "action": "SALES_INVOICE_POSTED",
+        "entityType": "SalesInvoice",
+        "entityId": "43bd30f7-6731-4765-a7b0-7a8dd0b28053",
+        "reason": "INV-26-0002",
+        "createdAt": "2026-12-10T14:49:27.258Z"
+      },
+      {
         "id": "ab1688bf-5fee-411a-9c25-3897437901b3",
         "actorId": "00000000-0000-0000-0000-000000000101",
         "action": "ITEM_DELETED",
@@ -765,8 +1224,10 @@
     "counters": {
       "po": 2,
       "grn": 1,
-      "jv": 3,
-      "inv": 1
+      "jv": 7,
+      "inv": 4,
+      "crm": 3,
+      "so": 1
     },
     "idempotencyEntries": []
   }

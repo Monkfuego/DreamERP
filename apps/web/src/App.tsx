@@ -12,6 +12,8 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import type {
@@ -57,6 +59,8 @@ import type {
 import { createSyncEngine, ErpApiClient } from './api/erpClient';
 import { AccountingView } from './components/AccountingView';
 import { CommandPalette, type CommandItem } from './components/CommandPalette';
+import { CrmPipelineView } from './components/CrmPipelineView';
+import { DreamAiDrawer } from './components/DreamAiDrawer';
 import { HomeServicesView } from './components/HomeServicesView';
 import { IamView } from './components/IamView';
 import { LandedCostView } from './components/LandedCostView';
@@ -70,6 +74,7 @@ import { WarehouseView } from './components/WarehouseView';
 type NavTab =
   | 'home'
   | 'cockpit'
+  | 'crm'
   | 'sales'
   | 'quotes'
   | 'purchase-orders'
@@ -96,6 +101,7 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
     allowedTabs: [
       'home',
       'cockpit',
+      'crm',
       'sales',
       'quotes',
       'purchase-orders',
@@ -123,12 +129,12 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
   accounts_manager: {
     label: 'Accounts / Biller',
     defaultTab: 'home',
-    allowedTabs: ['home', 'sales', 'invoices', 'landed-cost', 'journals', 'tally', 'audit'],
+    allowedTabs: ['home', 'crm', 'sales', 'invoices', 'landed-cost', 'journals', 'tally', 'audit'],
   },
   salesperson: {
     label: 'Salesperson / Biller',
     defaultTab: 'home',
-    allowedTabs: ['home', 'sales', 'stock', 'masters'],
+    allowedTabs: ['home', 'crm', 'sales', 'stock', 'masters'],
   },
   external_ca: {
     label: 'External CA (Read-Only)',
@@ -140,6 +146,7 @@ const ROLE_CONFIG: Record<UserRole, RoleConfig> = {
 const TAB_LABELS: Record<NavTab, string> = {
   home: 'Quick Services',
   cockpit: 'Owner Cockpit',
+  crm: 'CRM & Sales Orders',
   sales: 'GST Billing & Layout',
   quotes: 'Supplier Quotes',
   'purchase-orders': 'Purchase Orders',
@@ -184,8 +191,13 @@ export function App() {
   const role: UserRole = sessionUser?.role ?? 'owner';
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [salesSubTab, setSalesSubTab] = useState<'new-bill' | 'register' | 'customers' | 'print-layout'>('new-bill');
+  const [crmSubTab, setCrmSubTab] = useState<'pipeline' | 'orders'>('pipeline');
   const [stockSubTab, setStockSubTab] = useState<'overview' | 'products' | 'transfers' | 'ledger'>('overview');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusInvoiceId, setFocusInvoiceId] = useState<string | null>(null);
   const [fontSize, setFontSize] = useState<string>(
     () => localStorage.getItem('dreamerp_font_size') ?? '14px',
   );
@@ -237,20 +249,30 @@ export function App() {
     function onKeyDown(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.altKey && e.key.toLowerCase() === 'g')) {
         e.preventDefault();
         setPaletteOpen((p) => !p);
       } else if (!isTyping && e.key === '/') {
         e.preventDefault();
         setPaletteOpen(true);
+      } else if (!isTyping && e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((s) => !s);
+      } else if (e.key === 'Escape') {
+        setShortcutsOpen(false);
+        setQuickCreateOpen(false);
       } else if (e.altKey && e.key.toLowerCase() === 'n') {
         if (allowedTabs.includes('sales')) {
           e.preventDefault();
+          setSalesSubTab('new-bill');
           setActiveTab('sales');
         }
       } else if (e.altKey && e.key.toLowerCase() === 'h') {
         e.preventDefault();
         setActiveTab('home');
+      } else if (e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setAiDrawerOpen((prev) => !prev);
       } else if (e.altKey && e.key >= '1' && e.key <= '8') {
         const target = SHORTCUT_TABS[Number(e.key) - 1];
         if (target && allowedTabs.includes(target)) {
@@ -423,6 +445,7 @@ export function App() {
             category: 'Sales Bill',
             onSelect: () => {
               setSalesSubTab('register');
+              setFocusInvoiceId(inv.id);
               setActiveTab('sales');
             },
           })),
@@ -476,6 +499,11 @@ export function App() {
     } else if (tab === 'sales') {
       setSalesSubTab('new-bill');
     }
+    if (tab === 'crm' && sub) {
+      setCrmSubTab(sub as 'pipeline' | 'orders');
+    } else if (tab === 'crm') {
+      setCrmSubTab('pipeline');
+    }
     if (tab === 'stock' && sub) {
       setStockSubTab(sub as 'overview' | 'products' | 'transfers' | 'ledger');
     } else if (tab === 'stock') {
@@ -519,7 +547,18 @@ export function App() {
             </div>
           </button>
 
-          <nav className="tree-nav">
+          <nav
+            className="tree-nav"
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+              const btns = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button.tree-group-btn'));
+              const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+              if (idx === -1) return;
+              e.preventDefault();
+              const next = e.key === 'ArrowDown' ? Math.min(btns.length - 1, idx + 1) : Math.max(0, idx - 1);
+              btns[next]?.focus();
+            }}
+          >
             <button
               type="button"
               className={`tree-group-btn ${activeTab === 'home' ? 'standalone-active' : ''}`}
@@ -544,6 +583,21 @@ export function App() {
                     <ShieldCheck size={15} strokeWidth={1.9} />
                   </span>
                   <span>Owner Cockpit</span>
+                </span>
+              </button>
+            )}
+
+            {allowedTabs.includes('crm') && (
+              <button
+                type="button"
+                className={`tree-group-btn ${activeTab === 'crm' ? 'standalone-active' : ''}`}
+                onClick={() => setActiveTab('crm')}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <span className="cat-icon-pill" style={{ background: '#f3e8ff', color: '#7e22ce' }}>
+                    <TrendingUp size={15} strokeWidth={1.9} />
+                  </span>
+                  <span>CRM & Quotes</span>
                 </span>
               </button>
             )}
@@ -661,18 +715,110 @@ export function App() {
       <div className="erp-content-col">
         {/* Minimal Utility Topbar */}
         <header className="erp-taskbar" role="banner">
-          <div className="taskbar-search">
-            <Search size={14} className="taskbar-search-icon" />
-            <input
-              type="text"
-              readOnly
-              aria-label="Open Command Palette"
-              className="taskbar-search-input"
-              placeholder="Search bills, parties, products... (/)"
-              onClick={() => setPaletteOpen(true)}
-              onFocus={() => setPaletteOpen(true)}
-            />
-            <span className="taskbar-kbd">Ctrl+K</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', position: 'relative' }}>
+            <div className="taskbar-search">
+              <Search size={14} className="taskbar-search-icon" />
+              <input
+                type="text"
+                readOnly
+                aria-label="Open Command Palette"
+                className="taskbar-search-input"
+                placeholder={`Search in ${TAB_LABELS[activeTab]} or jump anywhere (/)`}
+                onClick={() => setPaletteOpen(true)}
+                onFocus={() => setPaletteOpen(true)}
+              />
+              <span className="taskbar-kbd">Ctrl+K</span>
+            </div>
+
+            <button
+              type="button"
+              className="erp-btn erp-btn-primary erp-btn-sm"
+              title="Quick Create (+)"
+              aria-label="Quick Create"
+              aria-expanded={quickCreateOpen}
+              onClick={() => setQuickCreateOpen((v) => !v)}
+              style={{ borderRadius: '8px', padding: '0.36rem 0.65rem' }}
+            >
+              <Plus size={14} />
+              <span>Quick Create</span>
+            </button>
+
+            {quickCreateOpen && (
+              <div
+                className="erp-panel"
+                role="menu"
+                aria-label="Quick Create Menu"
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 6px)',
+                  left: 0,
+                  width: '540px',
+                  maxWidth: '92vw',
+                  zIndex: 80,
+                  boxShadow: 'var(--shadow-lg)',
+                  padding: '1rem',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                  gap: '0.85rem',
+                }}
+              >
+                {allowedTabs.includes('sales') && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase' }}>Sales & CRM</div>
+                    {allowedTabs.includes('crm') && (
+                      <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); navigateTo('crm:pipeline'); }}>
+                        + Lead / Deal
+                      </button>
+                    )}
+                    {allowedTabs.includes('crm') && (
+                      <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); navigateTo('crm:orders'); }}>
+                        + Sales Quote / Order
+                      </button>
+                    )}
+                    <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); navigateTo('sales:new-bill'); }}>
+                      + New GST Bill
+                    </button>
+                    <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); navigateTo('sales:customers'); }}>
+                      + Customer
+                    </button>
+                  </div>
+                )}
+                {(allowedTabs.includes('quotes') || allowedTabs.includes('invoices')) && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase' }}>Purchases</div>
+                    {allowedTabs.includes('quotes') && (
+                      <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); setActiveTab('quotes'); }}>
+                        + Supplier Quote
+                      </button>
+                    )}
+                    {allowedTabs.includes('invoices') && (
+                      <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); setActiveTab('invoices'); }}>
+                        + Purchase Bill
+                      </button>
+                    )}
+                  </div>
+                )}
+                {allowedTabs.includes('stock') && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase' }}>Inventory</div>
+                    <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); navigateTo('stock:products'); }}>
+                      + Product / SKU
+                    </button>
+                    <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); navigateTo('stock:overview'); }}>
+                      + Stock In / Out
+                    </button>
+                  </div>
+                )}
+                {allowedTabs.includes('journals') && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase' }}>Accountant</div>
+                    <button type="button" className="erp-btn erp-btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => { setQuickCreateOpen(false); setActiveTab('journals'); }}>
+                      + Manual Journal
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="taskbar-right">
@@ -710,11 +856,32 @@ export function App() {
             <button
               type="button"
               className="erp-btn erp-btn-sm"
+              onClick={() => setAiDrawerOpen(true)}
+              title="Open DreamAI Business Assistant (Alt+A)"
+              style={{ borderColor: '#d8b4fe', background: '#faf5ff', color: '#6b21a8', fontWeight: 600 }}
+            >
+              <Sparkles size={13} />
+              <span>DreamAI</span>
+            </button>
+
+            <button
+              type="button"
+              className="erp-btn erp-btn-sm"
               onClick={() => void handleFlushSync()}
               title={pendingOutboxCount > 0 ? 'Save pending offline entries now' : 'All business records are saved'}
             >
               <RefreshCw size={13} />
               <span>{pendingOutboxCount > 0 ? `Save Pending (${pendingOutboxCount})` : syncState === 'CONFLICT' ? 'Needs Review' : 'All Saved'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="erp-btn erp-btn-sm"
+              title="Keyboard Shortcuts (?)"
+              aria-label="Keyboard Shortcuts"
+              onClick={() => setShortcutsOpen(true)}
+            >
+              <span className="mono">?</span>
             </button>
 
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.24rem 0.55rem', border: '1px solid var(--border-silver)', borderRadius: '6px', background: 'var(--bg-app)' }}>
@@ -908,9 +1075,29 @@ export function App() {
               />
             )}
 
+            {activeTab === 'crm' && (
+              <CrmPipelineView
+                api={api}
+                activeBranchId={activeBranchId}
+                branches={branches}
+                customers={customers}
+                items={items}
+                isReadOnly={role === 'external_ca'}
+                initialSubTab={crmSubTab}
+                onRefreshAll={() => void loadAll()}
+                onConvertedToInvoice={(invoiceNumber) => {
+                  setBanner({ kind: 'ok', text: `Converted to GST Invoice ${invoiceNumber}.` });
+                  setSalesSubTab('register');
+                  setActiveTab('sales');
+                }}
+              />
+            )}
+
             {activeTab === 'sales' && (
               <SalesBillingView
                 initialSubTab={salesSubTab}
+                focusInvoiceId={focusInvoiceId}
+                onClearFocusInvoice={() => setFocusInvoiceId(null)}
                 branches={branches}
                 activeBranchId={activeBranchId}
                 customers={customers}
@@ -1124,6 +1311,7 @@ export function App() {
 
             {activeTab === 'iam' && (
               <IamView
+                api={api}
                 currentRole={role}
                 users={iamUsers}
                 branches={branches}
@@ -1177,6 +1365,47 @@ export function App() {
         items={commandItems}
         onClose={() => setPaletteOpen(false)}
       />
+
+      <DreamAiDrawer
+        open={aiDrawerOpen}
+        api={api}
+        onClose={() => setAiDrawerOpen(false)}
+        onNavigate={(tab) => navigateTo(tab)}
+      />
+
+      {shortcutsOpen && (
+        <div className="erp-modal-backdrop" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts" onClick={() => setShortcutsOpen(false)}>
+          <div className="erp-modal" style={{ maxWidth: '560px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="erp-modal-header">
+              <h3 className="erp-panel-title">Keyboard Shortcuts (Minimal-Mouse Mode)</h3>
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => setShortcutsOpen(false)}>Esc</button>
+            </div>
+            <div className="erp-modal-body">
+              <table className="erp-table">
+                <tbody>
+                  {[
+                    ['Ctrl+K / Alt+G / /', 'Universal Search — jump to any bill, party, product, or screen'],
+                    ['Alt+N', 'Open Create GST Bill directly'],
+                    ['Alt+A', 'Open DreamAI Business Assistant (alerts, Q&A & WhatsApp drafts)'],
+                    ['Alt+H', 'Return to Dashboard'],
+                    ['Alt+C (in Billing)', 'Quick-Create Customer without leaving the bill'],
+                    ['Enter (in Billing)', 'Advance Item -> Qty -> Rate -> Disc -> Add Line -> back to Item'],
+                    ['Ctrl+S / Alt+P', 'Save GST Bill / Save & Print immediately'],
+                    ['Arrow Keys + Enter', 'Navigate Sidebar, Quick Services, Sub-Categories & Sales Register'],
+                    ['?', 'Open or close this Shortcuts Guide'],
+                    ['Esc', 'Close any open dialog or search palette'],
+                  ].map(([k, desc]) => (
+                    <tr key={k}>
+                      <td className="mono" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{k}</td>
+                      <td>{desc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

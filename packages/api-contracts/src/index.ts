@@ -626,6 +626,133 @@ export interface DocumentExtractionResultDto {
   }>;
 }
 
+export type CrmDealStage = 'NEW' | 'QUALIFIED' | 'QUOTED' | 'NEGOTIATION' | 'WON' | 'LOST';
+
+export interface CrmLeadDealDto {
+  id: string;
+  code: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  email?: string;
+  city: string;
+  gstin?: string;
+  source: 'DIRECT' | 'REFERRAL' | 'INDIAMART' | 'WHATSAPP' | 'FIELD_VISIT';
+  stage: CrmDealStage;
+  expectedValuePaise: string;
+  probabilityPct: number;
+  nextFollowUpDate: string;
+  assignedTo: string;
+  notes?: string;
+  convertedCustomerId?: string;
+  createdAt: string;
+}
+
+export interface CreateCrmLeadDealRequest {
+  companyName: string;
+  contactName: string;
+  phone: string;
+  email?: string;
+  city?: string;
+  gstin?: string;
+  source?: 'DIRECT' | 'REFERRAL' | 'INDIAMART' | 'WHATSAPP' | 'FIELD_VISIT';
+  expectedValuePaise: string;
+  probabilityPct?: number;
+  nextFollowUpDate?: string;
+  notes?: string;
+}
+
+export interface UpdateCrmLeadDealStageRequest {
+  stage: CrmDealStage;
+  notes?: string;
+  nextFollowUpDate?: string;
+}
+
+export type SalesOrderStatus = 'QUOTE_SENT' | 'CONFIRMED' | 'DISPATCHED' | 'INVOICED' | 'CANCELLED';
+
+export interface SalesQuoteOrderLineDto {
+  id: string;
+  itemId: string;
+  itemSku: string;
+  itemName: string;
+  hsnCode: string;
+  qty: number;
+  unitPricePaise: string;
+  discountPct: number;
+  gstRateBps: number;
+  lineTotalPaise: string;
+}
+
+export interface SalesQuoteOrderDto {
+  id: string;
+  orderNumber: string;
+  kind: 'QUOTE' | 'ORDER';
+  status: SalesOrderStatus;
+  customerId: string;
+  customerName: string;
+  customerGstin?: string;
+  branchId: string;
+  dealId?: string;
+  validUntil?: string;
+  deliveryDate?: string;
+  subtotalPaise: string;
+  gstPaise: string;
+  totalPaise: string;
+  linkedInvoiceId?: string;
+  linkedInvoiceNumber?: string;
+  notes?: string;
+  createdAt: string;
+  lines: SalesQuoteOrderLineDto[];
+}
+
+export interface CreateSalesQuoteOrderRequest {
+  kind: 'QUOTE' | 'ORDER';
+  customerId: string;
+  branchId: string;
+  dealId?: string;
+  validUntil?: string;
+  deliveryDate?: string;
+  notes?: string;
+  lines: Array<{
+    itemId: string;
+    qty: number;
+    unitPricePaise: string;
+    discountPct?: number;
+  }>;
+}
+
+export interface ErpPolicySettingsDto {
+  poAutoApprovalLimitPaise: string;
+  maxSalesDiscountPct: number;
+  creditLimitMode: 'WARN' | 'BLOCK';
+  requireHsnOnInvoice: boolean;
+  defaultPaymentTermsDays: number;
+}
+
+export interface AiInsightDto {
+  id: string;
+  severity: 'INFO' | 'WARNING' | 'CRITICAL';
+  category: 'RECEIVABLES' | 'INVENTORY' | 'PROCUREMENT' | 'CRM' | 'COMPLIANCE';
+  title: string;
+  summary: string;
+  recommendedActionLabel: string;
+  targetTab: string;
+  whatsappTemplate?: string;
+}
+
+export interface AiQueryRequest {
+  query: string;
+}
+
+export interface AiQueryResponseDto {
+  answer: string;
+  metrics?: Array<{ label: string; value: string }>;
+  suggestedTab?: string;
+  suggestedActionLabel?: string;
+  whatsappDraft?: string;
+}
+
+
 
 
 

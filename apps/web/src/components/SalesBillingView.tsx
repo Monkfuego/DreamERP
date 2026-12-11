@@ -17,6 +17,8 @@ import { StatusStamp } from './StatusStamp';
 
 interface SalesBillingViewProps {
   initialSubTab?: 'new-bill' | 'register' | 'customers' | 'print-layout';
+  focusInvoiceId?: string | null;
+  onClearFocusInvoice?: () => void;
   branches: BranchDto[];
   activeBranchId: string;
   customers: CustomerDto[];
@@ -139,6 +141,8 @@ function inrToWords(paiseStr: string | bigint): string {
 
 export function SalesBillingView({
   initialSubTab,
+  focusInvoiceId,
+  onClearFocusInvoice,
   branches,
   activeBranchId,
   customers,
@@ -322,10 +326,39 @@ export function SalesBillingView({
   }
 
   useEffect(() => {
+    if (focusInvoiceId) {
+      const target = salesInvoices.find((i) => i.id === focusInvoiceId);
+      if (target) {
+        setSubTab('register');
+        openSalesRecord(target, 'details');
+      }
+      onClearFocusInvoice?.();
+    }
+  }, [focusInvoiceId, salesInvoices, onClearFocusInvoice]);
+
+  useEffect(() => {
+    if (subTab === 'new-bill') {
+      setTimeout(() => itemRef.current?.focus(), 30);
+    }
+  }, [subTab]);
+
+  useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && subTab === 'new-bill') {
+      if (e.key === 'Escape') {
+        if (inspectedInv) { e.preventDefault(); setInspectedInv(null); }
+        else if (editingCust) { e.preventDefault(); setEditingCust(null); }
+        else if (showAddCustModal) { e.preventDefault(); setShowAddCustModal(false); }
+        else if (statementCust) { e.preventDefault(); setStatementCust(null); }
+        else if (showQuickCustomer) { e.preventDefault(); setShowQuickCustomer(false); }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && subTab === 'new-bill') {
         e.preventDefault();
-        void handlePostBill();
+        void handlePostBill(false);
+      } else if (e.altKey && e.key.toLowerCase() === 'p' && subTab === 'new-bill') {
+        e.preventDefault();
+        void handlePostBill(true);
+      } else if (e.altKey && e.key.toLowerCase() === 'c' && subTab === 'new-bill') {
+        e.preventDefault();
+        setShowQuickCustomer((v) => !v);
       }
     }
     window.addEventListener('keydown', onKey);
@@ -537,7 +570,20 @@ export function SalesBillingView({
 
   return (
     <>
-      <div className="subcat-grid no-print" role="tablist" aria-label="Billing Sections">
+      <div
+        className="subcat-grid no-print"
+        role="tablist"
+        aria-label="Billing Sections"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          const btns = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button.subcat-card'));
+          const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+          if (idx === -1) return;
+          e.preventDefault();
+          const next = e.key === 'ArrowRight' ? Math.min(btns.length - 1, idx + 1) : Math.max(0, idx - 1);
+          btns[next]?.focus();
+        }}
+      >
         <button type="button" className="subcat-card" aria-current={subTab === 'new-bill' ? 'page' : undefined} onClick={() => setSubTab('new-bill')}>
           <span className="cat-icon-pill" style={{ background: '#dbeafe', color: '#1d4ed8' }}>
             <Plus size={15} />
@@ -1393,6 +1439,36 @@ export function SalesBillingView({
             <div className="erp-modal-body" style={{ background: modalTab === 'print' ? 'var(--bg-app)' : '#ffffff' }}>
               {modalTab === 'details' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  {inspectedInv.status !== 'CANCELLED' && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.6rem 0.85rem', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px' }}>
+                      <div style={{ fontSize: '0.78rem', color: '#1e3a8a' }}>
+                        <strong>WHAT&apos;S NEXT?</strong>{' '}
+                        {BigInt(inspectedInv.totalPaise) - BigInt(inspectedInv.paidPaise) > 0n
+                          ? 'Collect customer payment or print GST Tax Invoice.'
+                          : 'Invoice is fully paid. Print or issue a Credit Note if needed.'}
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        {BigInt(inspectedInv.totalPaise) - BigInt(inspectedInv.paidPaise) > 0n && (
+                          <button
+                            type="button"
+                            className="erp-btn erp-btn-primary erp-btn-sm"
+                            onClick={async () => {
+                              const bal = BigInt(inspectedInv.totalPaise) - BigInt(inspectedInv.paidPaise);
+                              await onRecordSalesPayment(inspectedInv.id, bal.toString(), payRef || 'RCPT');
+                              setInspectedInv(null);
+                            }}
+                          >
+                            Collect Full Balance
+                          </button>
+                        )}
+                        <button type="button" className="erp-btn erp-btn-sm" onClick={() => setModalTab('print')}>
+                          <Printer size={12} />
+                          Print PDF
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="form-grid" style={{ padding: '0.75rem', background: 'var(--bg-app)', borderRadius: '6px', border: '1px solid var(--border-silver)' }}>
                     <div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)' }}>Customer</div>

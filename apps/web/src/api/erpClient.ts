@@ -1,9 +1,12 @@
 import type {
   AccountingReportsDto,
+  AiInsightDto,
+  AiQueryResponseDto,
   AllocateLandedCostRequest,
   AuditLogDto,
   BatchLotDto,
   BranchDto,
+  CreateCrmLeadDealRequest,
   CreateGrnRequest,
   CreateIamUserRequest,
   CreateInvoiceRequest,
@@ -11,11 +14,14 @@ import type {
   CreatePoFromQuoteRequest,
   CreateQuoteRequest,
   CreateSalesInvoiceRequest,
+  CreateSalesQuoteOrderRequest,
   CreditNoteDto,
   CreditNoteRequest,
+  CrmLeadDealDto,
   CustomerDto,
   DocumentExtractionRequest,
   DocumentExtractionResultDto,
+  ErpPolicySettingsDto,
   GoodsReceiptDto,
   GstSummaryDto,
   IamUserDto,
@@ -27,6 +33,7 @@ import type {
   QuickStockMovementRequest,
   RecordPaymentRequest,
   SalesInvoiceDto,
+  SalesQuoteOrderDto,
   StockMovementDto,
   StockValuationRowDto,
   SupplierDto,
@@ -35,6 +42,7 @@ import type {
   SyncBatchResponse,
   SyncMutation,
   TransferStockRequest,
+  UpdateCrmLeadDealStageRequest,
   UpdateCustomerRequest,
   UpdateIamUserRequest,
   UpdateItemRequest,
@@ -392,6 +400,87 @@ export class ErpApiClient {
     return this.request<StockMovementDto>('/inventory/adjust', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  listCrmLeads() {
+    return this.request<CrmLeadDealDto[]>('/crm/leads');
+  }
+
+  createCrmLead(data: CreateCrmLeadDealRequest) {
+    return this.request<CrmLeadDealDto>('/crm/leads', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  updateCrmLeadStage(id: string, data: UpdateCrmLeadDealStageRequest) {
+    return this.request<CrmLeadDealDto>(`/crm/leads/${id}/stage`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  convertCrmLead(id: string) {
+    return this.request<{ lead: CrmLeadDealDto; customer: CustomerDto }>(`/crm/leads/${id}/convert`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  deleteCrmLead(id: string) {
+    return this.request<{ deleted: boolean }>(`/crm/leads/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  listSalesQuotesOrders() {
+    return this.request<SalesQuoteOrderDto[]>('/crm/quotes-orders');
+  }
+
+  createSalesQuoteOrder(data: CreateSalesQuoteOrderRequest) {
+    return this.request<SalesQuoteOrderDto>('/crm/quotes-orders', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  confirmSalesOrder(id: string) {
+    return this.request<SalesQuoteOrderDto>(`/crm/quotes-orders/${id}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  convertSalesOrderToInvoice(id: string, paymentMode: 'CREDIT' | 'CASH' | 'UPI' = 'CREDIT') {
+    return this.request<{ order: SalesQuoteOrderDto; invoice: SalesInvoiceDto }>(
+      `/crm/quotes-orders/${id}/convert-invoice`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ paymentMode }),
+      },
+    );
+  }
+
+  getAiInsights() {
+    return this.request<AiInsightDto[]>('/ai/insights');
+  }
+
+  askAi(query: string) {
+    return this.request<AiQueryResponseDto>('/ai/query', {
+      method: 'POST',
+      body: JSON.stringify({ query }),
+    });
+  }
+
+  getPolicySettings() {
+    return this.request<ErpPolicySettingsDto>('/ai/policy');
+  }
+
+  updatePolicySettings(patch: Partial<ErpPolicySettingsDto>) {
+    return this.request<ErpPolicySettingsDto>('/ai/policy', {
+      method: 'POST',
+      body: JSON.stringify(patch),
     });
   }
 }

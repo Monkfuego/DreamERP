@@ -154,3 +154,59 @@ test('credit note, manual journal, reports, batches, and document extraction wor
   assert.equal(extracted.lines.length, 1);
   assert.equal(extracted.lines[0].qty, 50);
 });
+
+test('CRM lead-to-cash, Sales Order conversion, policy limits, and DreamAI insights work end-to-end', () => {
+  const erp = new ErpStateService();
+  const branches = erp.listBranches(TENANT_ID);
+  const items = erp.listItems(TENANT_ID);
+
+  // 1. Create CRM Lead & convert to Customer
+  const lead = erp.createCrmLead(ownerAuth, {
+    companyName: 'Sahyadri Heart Care',
+    contactName: 'Dr. Meera',
+    phone: '+91 98200 11122',
+    city: 'Pune',
+    expectedValuePaise: '5000000',
+  });
+  assert.equal(lead.stage, 'NEW');
+
+  const { customer } = erp.convertCrmLeadToCustomer(ownerAuth, lead.id);
+  assert.equal(customer.name, 'Sahyadri Heart Care');
+
+  // 2. Create Sales Quote -> Confirm -> Convert to GST Invoice
+  const quote = erp.createSalesQuoteOrder(ownerAuth, {
+    kind: 'QUOTE',
+    customerId: customer.id,
+    branchId: branches[0].id,
+    dealId: lead.id,
+    lines: [{ itemId: items[0].id, qty: 4, unitPricePaise: '32000', discountPct: 0 }],
+  });
+  assert.equal(quote.status, 'QUOTE_SENT');
+
+  const confirmed = erp.confirmSalesOrder(ownerAuth, quote.id);
+  assert.equal(confirmed.status, 'CONFIRMED');
+
+  const { order, invoice } = erp.convertSalesOrderToInvoice(ownerAuth, confirmed.id, 'CREDIT');
+  assert.equal(order.status, 'INVOICED');
+  assert.equal(invoice.customerId, customer.id);
+
+  // 3. Policy enforcement for non-owner discount > maxSalesDiscountPct
+  const salesAuth = { ...ownerAuth, role: 'salesperson' as const };
+  assert.throws(
+    () =>
+      erp.createSalesInvoice(salesAuth, {
+        customerId: customer.id,
+        branchId: branches[0].id,
+        paymentMode: 'CREDIT',
+        lines: [{ itemId: items[0].id, qty: 1, unitPricePaise: '32000', discountBps: 2500 }],
+      }),
+    /exceeds company policy limit/,
+  );
+
+  // 4. DreamAI insights & query
+  const insights = erp.getAiInsights(TENANT_ID);
+  assert.ok(insights.length > 0);
+  const aiResp = erp.answerAiQuery(TENANT_ID, 'What are our receivables and WhatsApp reminder?');
+  assert.ok(aiResp.answer.includes('invoice'));
+  assert.ok(aiResp.whatsappDraft && aiResp.whatsappDraft.includes(customer.name));
+});

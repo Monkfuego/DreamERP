@@ -10,10 +10,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type {
   AccountingReportsDto,
+  AiInsightDto,
+  AiQueryResponseDto,
   AllocateLandedCostRequest,
   AuditLogDto,
   BatchLotDto,
   BranchDto,
+  CreateCrmLeadDealRequest,
   CreateGrnRequest,
   CreateIamUserRequest,
   CreateInvoiceRequest,
@@ -21,11 +24,14 @@ import type {
   CreatePoFromQuoteRequest,
   CreateQuoteRequest,
   CreateSalesInvoiceRequest,
+  CreateSalesQuoteOrderRequest,
   CreditNoteDto,
   CreditNoteRequest,
+  CrmLeadDealDto,
   CustomerDto,
   DocumentExtractionRequest,
   DocumentExtractionResultDto,
+  ErpPolicySettingsDto,
   GoodsReceiptDto,
   GstSummaryDto,
   IamUserDto,
@@ -37,6 +43,7 @@ import type {
   QuickStockMovementRequest,
   RecordPaymentRequest,
   SalesInvoiceDto,
+  SalesQuoteOrderDto,
   StockMovementDto,
   StockValuationRowDto,
   SupplierDto,
@@ -46,6 +53,7 @@ import type {
   SyncMutation,
   TransactionTimelineItemDto,
   TransferStockRequest,
+  UpdateCrmLeadDealStageRequest,
   UpdateCustomerRequest,
   UpdateIamUserRequest,
   UpdateItemRequest,
@@ -73,10 +81,13 @@ interface TenantStore {
   salesInvoices: SalesInvoiceDto[];
   creditNotes: CreditNoteDto[];
   batchLots: BatchLotDto[];
+  crmLeads: CrmLeadDealDto[];
+  salesQuotesOrders: SalesQuoteOrderDto[];
+  policySettings: ErpPolicySettingsDto;
   journals: JournalEntryDto[];
   auditLogs: AuditLogDto[];
   idempotencyCache: Map<string, unknown>;
-  counters: { po: number; grn: number; jv: number; inv: number };
+  counters: { po: number; grn: number; jv: number; inv: number; crm: number; so: number };
 }
 
 @Injectable()
@@ -101,10 +112,16 @@ export class ErpStateService {
         string,
         Omit<TenantStore, 'idempotencyCache'> & { idempotencyEntries?: Array<[string, unknown]> }
       >;
+      const seed = this.createSeedStore();
       for (const [tenantId, data] of Object.entries(raw)) {
         const { idempotencyEntries, ...rest } = data;
         this.stores.set(tenantId, {
+          ...seed,
           ...rest,
+          crmLeads: rest.crmLeads ?? seed.crmLeads,
+          salesQuotesOrders: rest.salesQuotesOrders ?? seed.salesQuotesOrders,
+          policySettings: rest.policySettings ?? seed.policySettings,
+          counters: { ...seed.counters, ...(rest.counters ?? {}) },
           idempotencyCache: new Map(idempotencyEntries ?? []),
         });
       }
@@ -1427,6 +1444,11 @@ ${voucherBlocks}
       const unitPrice = BigInt(l.unitPricePaise);
       const gross = unitPrice * BigInt(Math.round(l.qty));
       const discBps = BigInt(l.discountBps ?? 0);
+      if (auth.role !== 'owner' && Number(discBps) > store.policySettings.maxSalesDiscountPct * 100) {
+        throw new BadRequestException(
+          `Discount ${Number(discBps) / 100}% on ${item.name} exceeds company policy limit of ${store.policySettings.maxSalesDiscountPct}%. Ask an Owner to approve.`,
+        );
+      }
       const discount = (gross * discBps) / 10000n;
       const taxable = gross - discount;
       const gst = (taxable * BigInt(item.gstRateBps)) / 10000n;
@@ -1440,7 +1462,7 @@ ${voucherBlocks}
         itemId: item.id,
         itemSku: item.sku,
         itemName: item.name,
-        hsnCode: item.hsnCode,
+        hsnCode: item.hsnCode ?? '90189099',
         qty: l.qty,
         unitPricePaise: unitPrice.toString(),
         discountBps: Number(discBps),
@@ -1455,7 +1477,7 @@ ${voucherBlocks}
     const total = subtotal + totalGst;
     const isImmediate = input.paymentMode === 'CASH' || input.paymentMode === 'UPI';
 
-    if (!isImmediate) {
+    if (!isImmediate && store.policySettings.creditLimitMode === 'BLOCK') {
       const limit = BigInt(customer.creditLimitPaise);
       const currentOut = BigInt(customer.outstandingPaise);
       if (limit > 0n && currentOut + total > limit) {
@@ -1895,6 +1917,11 @@ ${voucherBlocks}
       const unitPrice = BigInt(l.unitPricePaise);
       const gross = unitPrice * BigInt(Math.round(l.qty));
       const discBps = BigInt(l.discountBps ?? 0);
+      if (auth.role !== 'owner' && Number(discBps) > store.policySettings.maxSalesDiscountPct * 100) {
+        throw new BadRequestException(
+          `Discount ${Number(discBps) / 100}% on ${item.name} exceeds company policy limit of ${store.policySettings.maxSalesDiscountPct}%. Ask an Owner to approve.`,
+        );
+      }
       const discount = (gross * discBps) / 10000n;
       const taxable = gross - discount;
       const gst = (taxable * BigInt(item.gstRateBps)) / 10000n;
@@ -1908,7 +1935,7 @@ ${voucherBlocks}
         itemId: item.id,
         itemSku: item.sku,
         itemName: item.name,
-        hsnCode: item.hsnCode,
+        hsnCode: item.hsnCode ?? '90189099',
         qty: l.qty,
         unitPricePaise: unitPrice.toString(),
         discountBps: Number(discBps),
@@ -2109,6 +2136,414 @@ ${voucherBlocks}
     if (input.permissions !== undefined) user.permissions = input.permissions;
     this.recordAudit(store, auth.userId, 'IAM_USER_UPDATED', 'User', user.id, `Updated powers for ${user.fullName}`);
     return user;
+  }
+
+  // =========================================================================
+  // CRM PIPELINE, SALES QUOTES & ORDERS, POLICY CONTROLS, AND DREAM-AI
+  // =========================================================================
+
+  listCrmLeads(tenantId: string): CrmLeadDealDto[] {
+    return this.getStore(tenantId).crmLeads;
+  }
+
+  createCrmLead(auth: AuthContext, input: CreateCrmLeadDealRequest): CrmLeadDealDto {
+    const store = this.getStore(auth.tenantId);
+    if (!input.companyName.trim() || !input.contactName.trim() || !input.phone.trim()) {
+      throw new BadRequestException('Company name, contact name, and phone are required');
+    }
+    store.counters.crm += 1;
+    const code = `DEAL-26-${String(store.counters.crm).padStart(3, '0')}`;
+    const lead: CrmLeadDealDto = {
+      id: randomUUID(),
+      code,
+      companyName: input.companyName.trim(),
+      contactName: input.contactName.trim(),
+      phone: input.phone.trim(),
+      email: input.email?.trim() || undefined,
+      city: input.city?.trim() || 'Mumbai',
+      gstin: input.gstin?.trim().toUpperCase() || undefined,
+      source: input.source ?? 'DIRECT',
+      stage: 'NEW',
+      expectedValuePaise: input.expectedValuePaise || '0',
+      probabilityPct: input.probabilityPct ?? 25,
+      nextFollowUpDate:
+        input.nextFollowUpDate || new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+      assignedTo: auth.userId,
+      notes: input.notes?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    store.crmLeads.unshift(lead);
+    this.recordAudit(store, auth.userId, 'CRM_LEAD_CREATED', 'CrmLeadDeal', lead.id, `${lead.code} - ${lead.companyName}`);
+    this.persistToDisk();
+    return lead;
+  }
+
+  updateCrmLeadStage(
+    auth: AuthContext,
+    leadId: string,
+    input: UpdateCrmLeadDealStageRequest,
+  ): CrmLeadDealDto {
+    const store = this.getStore(auth.tenantId);
+    const lead = store.crmLeads.find((l) => l.id === leadId);
+    if (!lead) throw new NotFoundException('Lead / Deal not found');
+    const stageProb: Record<CrmLeadDealDto['stage'], number> = {
+      NEW: 20,
+      QUALIFIED: 40,
+      QUOTED: 60,
+      NEGOTIATION: 80,
+      WON: 100,
+      LOST: 0,
+    };
+    lead.stage = input.stage;
+    lead.probabilityPct = stageProb[input.stage];
+    if (input.notes !== undefined) lead.notes = input.notes.trim() || undefined;
+    if (input.nextFollowUpDate !== undefined) lead.nextFollowUpDate = input.nextFollowUpDate;
+    this.recordAudit(store, auth.userId, 'CRM_STAGE_UPDATED', 'CrmLeadDeal', lead.id, `${lead.code} moved to ${lead.stage}`);
+    this.persistToDisk();
+    return lead;
+  }
+
+  convertCrmLeadToCustomer(auth: AuthContext, leadId: string): { lead: CrmLeadDealDto; customer: CustomerDto } {
+    const store = this.getStore(auth.tenantId);
+    const lead = store.crmLeads.find((l) => l.id === leadId);
+    if (!lead) throw new NotFoundException('Lead / Deal not found');
+
+    if (lead.convertedCustomerId) {
+      const existing = store.customers.find((c) => c.id === lead.convertedCustomerId);
+      if (existing) return { lead, customer: existing };
+    }
+
+    const code = `CUST-${lead.companyName.replace(/[^A-Z0-9]/gi, '').slice(0, 4).toUpperCase() || 'NEW'}${store.customers.length + 1}`;
+    const customer: CustomerDto = {
+      id: randomUUID(),
+      code,
+      name: lead.companyName,
+      gstin: lead.gstin || '27AAACP0000A1Z5',
+      city: lead.city || 'Mumbai',
+      creditLimitPaise: '15000000',
+      outstandingPaise: '0',
+    };
+    store.customers.push(customer);
+    lead.convertedCustomerId = customer.id;
+    if (lead.stage === 'NEW' || lead.stage === 'QUALIFIED') {
+      lead.stage = 'QUOTED';
+      lead.probabilityPct = 60;
+    }
+    this.recordAudit(store, auth.userId, 'CRM_CONVERTED_TO_CUSTOMER', 'Customer', customer.id, `Converted ${lead.code} to ${customer.code}`);
+    this.persistToDisk();
+    return { lead, customer };
+  }
+
+  deleteCrmLead(auth: AuthContext, leadId: string): { deleted: boolean } {
+    const store = this.getStore(auth.tenantId);
+    const idx = store.crmLeads.findIndex((l) => l.id === leadId);
+    if (idx === -1) throw new NotFoundException('Lead / Deal not found');
+    const [removed] = store.crmLeads.splice(idx, 1);
+    this.recordAudit(store, auth.userId, 'CRM_LEAD_DELETED', 'CrmLeadDeal', leadId, removed.code);
+    this.persistToDisk();
+    return { deleted: true };
+  }
+
+  listSalesQuotesOrders(tenantId: string): SalesQuoteOrderDto[] {
+    return this.getStore(tenantId).salesQuotesOrders;
+  }
+
+  createSalesQuoteOrder(auth: AuthContext, input: CreateSalesQuoteOrderRequest): SalesQuoteOrderDto {
+    const store = this.getStore(auth.tenantId);
+    const customer = store.customers.find((c) => c.id === input.customerId);
+    if (!customer) throw new NotFoundException('Customer not found');
+    const branch = store.branches.find((b) => b.id === input.branchId);
+    if (!branch) throw new NotFoundException('Branch not found');
+    if (input.lines.length === 0) throw new BadRequestException('At least one item is required');
+
+    let subtotal = 0n;
+    let totalGst = 0n;
+    const lines = input.lines.map((l) => {
+      const item = store.items.find((i) => i.id === l.itemId);
+      if (!item) throw new NotFoundException(`Item ${l.itemId} not found`);
+      if (l.qty <= 0) throw new BadRequestException('Quantity must be positive');
+      const discountPct = l.discountPct ?? 0;
+      if (auth.role !== 'owner' && discountPct > store.policySettings.maxSalesDiscountPct) {
+        throw new BadRequestException(
+          `Discount ${discountPct}% on ${item.name} exceeds policy limit (${store.policySettings.maxSalesDiscountPct}%)`,
+        );
+      }
+      const unitPrice = BigInt(l.unitPricePaise);
+      const gross = unitPrice * BigInt(Math.round(l.qty));
+      const disc = (gross * BigInt(Math.round(discountPct * 100))) / 10000n;
+      const taxable = gross - disc;
+      const gst = (taxable * BigInt(item.gstRateBps)) / 10000n;
+      const lineTotal = taxable + gst;
+      subtotal += taxable;
+      totalGst += gst;
+      return {
+        id: randomUUID(),
+        itemId: item.id,
+        itemSku: item.sku,
+        itemName: item.name,
+        hsnCode: item.hsnCode ?? '90189099',
+        qty: l.qty,
+        unitPricePaise: unitPrice.toString(),
+        discountPct,
+        gstRateBps: item.gstRateBps,
+        lineTotalPaise: lineTotal.toString(),
+      };
+    });
+
+    store.counters.so += 1;
+    const prefix = input.kind === 'QUOTE' ? 'SQ' : 'SO';
+    const orderNumber = `${prefix}-26-${String(store.counters.so).padStart(4, '0')}`;
+    const doc: SalesQuoteOrderDto = {
+      id: randomUUID(),
+      orderNumber,
+      kind: input.kind,
+      status: input.kind === 'QUOTE' ? 'QUOTE_SENT' : 'CONFIRMED',
+      customerId: customer.id,
+      customerName: customer.name,
+      customerGstin: customer.gstin,
+      branchId: branch.id,
+      dealId: input.dealId,
+      validUntil: input.validUntil || new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
+      deliveryDate: input.deliveryDate,
+      subtotalPaise: subtotal.toString(),
+      gstPaise: totalGst.toString(),
+      totalPaise: (subtotal + totalGst).toString(),
+      notes: input.notes?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+      lines,
+    };
+    store.salesQuotesOrders.unshift(doc);
+    if (input.dealId) {
+      const deal = store.crmLeads.find((d) => d.id === input.dealId);
+      if (deal && (deal.stage === 'NEW' || deal.stage === 'QUALIFIED')) {
+        deal.stage = 'QUOTED';
+        deal.probabilityPct = 60;
+      }
+    }
+    this.recordAudit(store, auth.userId, `${prefix}_CREATED`, 'SalesQuoteOrder', doc.id, `${orderNumber} for ${customer.name}`);
+    this.persistToDisk();
+    return doc;
+  }
+
+  confirmSalesOrder(auth: AuthContext, id: string): SalesQuoteOrderDto {
+    const store = this.getStore(auth.tenantId);
+    const doc = store.salesQuotesOrders.find((o) => o.id === id);
+    if (!doc) throw new NotFoundException('Sales Quote / Order not found');
+    doc.kind = 'ORDER';
+    doc.status = 'CONFIRMED';
+    if (doc.orderNumber.startsWith('SQ-')) {
+      doc.orderNumber = doc.orderNumber.replace(/^SQ-/, 'SO-');
+    }
+    this.recordAudit(store, auth.userId, 'SALES_ORDER_CONFIRMED', 'SalesQuoteOrder', doc.id, doc.orderNumber);
+    this.persistToDisk();
+    return doc;
+  }
+
+  convertSalesOrderToInvoice(
+    auth: AuthContext,
+    id: string,
+    paymentMode: 'CREDIT' | 'CASH' | 'UPI' = 'CREDIT',
+  ): { order: SalesQuoteOrderDto; invoice: SalesInvoiceDto } {
+    const store = this.getStore(auth.tenantId);
+    const doc = store.salesQuotesOrders.find((o) => o.id === id);
+    if (!doc) throw new NotFoundException('Sales Quote / Order not found');
+    if (doc.linkedInvoiceId) {
+      const existing = store.salesInvoices.find((inv) => inv.id === doc.linkedInvoiceId);
+      if (existing) return { order: doc, invoice: existing };
+    }
+
+    const invoice = this.createSalesInvoice(auth, {
+      customerId: doc.customerId,
+      branchId: doc.branchId,
+      paymentMode,
+      lines: doc.lines.map((l) => ({
+        itemId: l.itemId,
+        qty: l.qty,
+        unitPricePaise: l.unitPricePaise,
+        discountBps: Math.round(l.discountPct * 100),
+      })),
+    });
+
+    doc.kind = 'ORDER';
+    doc.status = 'INVOICED';
+    doc.linkedInvoiceId = invoice.id;
+    doc.linkedInvoiceNumber = invoice.invoiceNumber;
+    if (doc.dealId) {
+      const deal = store.crmLeads.find((d) => d.id === doc.dealId);
+      if (deal) {
+        deal.stage = 'WON';
+        deal.probabilityPct = 100;
+      }
+    }
+    this.persistToDisk();
+    return { order: doc, invoice };
+  }
+
+  getPolicySettings(tenantId: string): ErpPolicySettingsDto {
+    return this.getStore(tenantId).policySettings;
+  }
+
+  updatePolicySettings(auth: AuthContext, patch: Partial<ErpPolicySettingsDto>): ErpPolicySettingsDto {
+    if (auth.role !== 'owner') {
+      throw new ForbiddenException('Only Owner / Director can update company control policies');
+    }
+    const store = this.getStore(auth.tenantId);
+    store.policySettings = {
+      ...store.policySettings,
+      ...patch,
+    };
+    this.recordAudit(
+      store,
+      auth.userId,
+      'POLICY_SETTINGS_UPDATED',
+      'ErpPolicySettings',
+      auth.tenantId,
+      `Max disc ${store.policySettings.maxSalesDiscountPct}%, Credit mode ${store.policySettings.creditLimitMode}`,
+    );
+    this.persistToDisk();
+    return store.policySettings;
+  }
+
+  getAiInsights(tenantId: string): AiInsightDto[] {
+    const store = this.getStore(tenantId);
+    const insights: AiInsightDto[] = [];
+
+    const expiringBatches = store.batchLots.filter((b) => b.qtyRemaining > 0 && b.daysToExpiry <= 90);
+    if (expiringBatches.length > 0) {
+      const first = expiringBatches[0];
+      insights.push({
+        id: 'insight-fefo',
+        severity: first.daysToExpiry <= 45 ? 'CRITICAL' : 'WARNING',
+        category: 'INVENTORY',
+        title: `${expiringBatches.length} batch(es) nearing expiry`,
+        summary: `${first.itemName} (Batch ${first.batchNumber}) has ${first.qtyRemaining} units expiring in ${first.daysToExpiry} days.`,
+        recommendedActionLabel: 'Open Stock & FEFO',
+        targetTab: 'stock',
+      });
+    }
+
+    const unpaidSales = store.salesInvoices.filter((s) => s.status !== 'CANCELLED' && s.paymentStatus !== 'PAID');
+    if (unpaidSales.length > 0) {
+      const totalDuePaise = unpaidSales.reduce(
+        (acc, s) => acc + (BigInt(s.totalPaise) - BigInt(s.paidPaise || '0')),
+        0n,
+      );
+      const top = unpaidSales[0];
+      const topDueInr = (Number(BigInt(top.totalPaise) - BigInt(top.paidPaise || '0')) / 100).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+      });
+      insights.push({
+        id: 'insight-ar',
+        severity: 'WARNING',
+        category: 'RECEIVABLES',
+        title: `${unpaidSales.length} unpaid customer invoice(s) — ₹${(Number(totalDuePaise) / 100).toLocaleString('en-IN')}`,
+        summary: `Largest open bill: ${top.invoiceNumber} (${top.customerName}, ₹${topDueInr} due).`,
+        recommendedActionLabel: 'Follow Up in Register',
+        targetTab: 'sales',
+        whatsappTemplate: `Namaste ${top.customerName}, gentle reminder for Invoice ${top.invoiceNumber} with balance ₹${topDueInr}. Kindly share payment confirmation. - ${store.tenantName}`,
+      });
+    }
+
+    const pendingPos = store.purchaseOrders.filter((p) => p.status === 'PENDING_APPROVAL');
+    if (pendingPos.length > 0) {
+      insights.push({
+        id: 'insight-po-approval',
+        severity: 'INFO',
+        category: 'PROCUREMENT',
+        title: `${pendingPos.length} Purchase Order(s) awaiting Owner approval`,
+        summary: `${pendingPos[0].poNumber} (${pendingPos[0].supplierName}) is above auto-approval limit.`,
+        recommendedActionLabel: 'Review Approvals',
+        targetTab: 'purchase-orders',
+      });
+    }
+
+    const activeDeals = store.crmLeads.filter((d) => d.stage !== 'WON' && d.stage !== 'LOST');
+    if (activeDeals.length > 0) {
+      const pipelinePaise = activeDeals.reduce((acc, d) => acc + BigInt(d.expectedValuePaise || '0'), 0n);
+      insights.push({
+        id: 'insight-crm',
+        severity: 'INFO',
+        category: 'CRM',
+        title: `${activeDeals.length} active B2B deal(s) worth ₹${(Number(pipelinePaise) / 100).toLocaleString('en-IN')}`,
+        summary: `Next follow-up: ${activeDeals[0].companyName} (${activeDeals[0].stage}, ${activeDeals[0].nextFollowUpDate}).`,
+        recommendedActionLabel: 'Open CRM Pipeline',
+        targetTab: 'crm',
+      });
+    }
+
+    return insights;
+  }
+
+  answerAiQuery(tenantId: string, rawQuery: string): AiQueryResponseDto {
+    const store = this.getStore(tenantId);
+    const q = rawQuery.toLowerCase();
+    const fmt = (paise: bigint | string) =>
+      `₹${(Number(BigInt(paise)) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    if (q.includes('receivable') || q.includes('owe') || q.includes('due') || q.includes('remind') || q.includes('whatsapp') || q.includes('payment')) {
+      const unpaid = store.salesInvoices.filter((s) => s.status !== 'CANCELLED' && s.paymentStatus !== 'PAID');
+      const totalDue = unpaid.reduce((acc, s) => acc + (BigInt(s.totalPaise) - BigInt(s.paidPaise || '0')), 0n);
+      const top = unpaid[0];
+      return {
+        answer: unpaid.length
+          ? `You have ${unpaid.length} open customer invoice(s) totaling ${fmt(totalDue)}. Top balance: ${top.customerName} (${top.invoiceNumber}).`
+          : 'All customer invoices are settled — zero overdue receivables right now.',
+        metrics: [
+          { label: 'Total Receivables', value: fmt(totalDue) },
+          { label: 'Open Invoices', value: String(unpaid.length) },
+        ],
+        suggestedTab: 'sales',
+        suggestedActionLabel: 'Open Sales Register',
+        whatsappDraft: top
+          ? `Namaste ${top.customerName}, gentle reminder for GST Invoice ${top.invoiceNumber} (Due: ${fmt(BigInt(top.totalPaise) - BigInt(top.paidPaise || '0'))}). Please share UTR/payment update. - ${store.tenantName}`
+          : undefined,
+      };
+    }
+
+    if (q.includes('expir') || q.includes('batch') || q.includes('stock') || q.includes('inventory')) {
+      const val = this.getStockValuation(tenantId);
+      const totalStock = val.reduce((acc, r) => acc + BigInt(r.totalValuePaise), 0n);
+      const expiring = store.batchLots.filter((b) => b.qtyRemaining > 0 && b.daysToExpiry <= 90);
+      return {
+        answer: expiring.length
+          ? `Current stock valuation is ${fmt(totalStock)}. Alert: ${expiring.length} batch(es) expire within 90 days (${expiring[0].itemName}, Batch ${expiring[0].batchNumber} in ${expiring[0].daysToExpiry} days).`
+          : `Current stock valuation is ${fmt(totalStock)} across ${val.length} SKU-branch rows. No batches expiring within 90 days.`,
+        metrics: [
+          { label: 'Stock Value', value: fmt(totalStock) },
+          { label: 'Expiring <=90d', value: String(expiring.length) },
+        ],
+        suggestedTab: 'stock',
+        suggestedActionLabel: 'Inspect Stock & FEFO',
+      };
+    }
+
+    if (q.includes('deal') || q.includes('lead') || q.includes('crm') || q.includes('pipeline') || q.includes('quote')) {
+      const openDeals = store.crmLeads.filter((d) => d.stage !== 'WON' && d.stage !== 'LOST');
+      const pipelineVal = openDeals.reduce((acc, d) => acc + BigInt(d.expectedValuePaise), 0n);
+      const openQuotes = store.salesQuotesOrders.filter((o) => o.status !== 'INVOICED' && o.status !== 'CANCELLED');
+      return {
+        answer: `CRM has ${openDeals.length} active deal(s) worth ${fmt(pipelineVal)} and ${openQuotes.length} open Sales Quote/Order(s) ready to convert to GST Bills.`,
+        metrics: [
+          { label: 'Pipeline Value', value: fmt(pipelineVal) },
+          { label: 'Open Quotes/Orders', value: String(openQuotes.length) },
+        ],
+        suggestedTab: 'crm',
+        suggestedActionLabel: 'Open CRM & Quotes',
+      };
+    }
+
+    const reports = this.getAccountingReports(tenantId);
+    const dash = this.getOwnerDashboard(tenantId);
+    return {
+      answer: `Business Snapshot: Net Profit is ${fmt(reports.profitAndLoss.netProfitPaise)}, Receivables ${fmt(reports.balanceSheet.accountsReceivablePaise)}, Payables ${fmt(reports.balanceSheet.accountsPayablePaise)}, and Stock Value ${fmt(dash.totalStockValuationPaise)}. Ask me about receivables, expiring batches, deals, or WhatsApp reminders.`,
+      metrics: [
+        { label: 'Net Profit', value: fmt(reports.profitAndLoss.netProfitPaise) },
+        { label: 'Receivables', value: fmt(reports.balanceSheet.accountsReceivablePaise) },
+        { label: 'Payables', value: fmt(reports.balanceSheet.accountsPayablePaise) },
+      ],
+      suggestedTab: 'cockpit',
+      suggestedActionLabel: 'Open Owner Cockpit',
+    };
   }
 
   // =========================================================================
@@ -2652,6 +3087,97 @@ ${voucherBlocks}
           daysToExpiry: 1025,
         },
       ],
+      crmLeads: [
+        {
+          id: '00000000-0000-0000-0000-000000000501',
+          code: 'DEAL-26-001',
+          companyName: 'Nanavati Super Specialty Hospital',
+          contactName: 'Dr. Rohan Kulkarni',
+          phone: '+91 98204 55120',
+          email: 'purchase@nanavatihealth.in',
+          city: 'Mumbai',
+          gstin: '27AAACN4412M1Z8',
+          source: 'REFERRAL',
+          stage: 'NEGOTIATION',
+          expectedValuePaise: '18500000',
+          probabilityPct: 80,
+          nextFollowUpDate: '2026-12-12',
+          assignedTo: 'owner@dreamerp.local',
+          notes: 'Annual rate contract for Nitrile Gloves & IV Cannula',
+          createdAt: now,
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000502',
+          code: 'DEAL-26-002',
+          companyName: 'Ruby Hall Clinic Pune',
+          contactName: 'Sneha Deshmukh',
+          phone: '+91 98220 77411',
+          city: 'Pune',
+          source: 'INDIAMART',
+          stage: 'QUALIFIED',
+          expectedValuePaise: '9200000',
+          probabilityPct: 40,
+          nextFollowUpDate: '2026-12-14',
+          assignedTo: 'sales@dreamerp.local',
+          notes: 'Requested sample pack of Sterile Gauze Swabs',
+          createdAt: now,
+        },
+        {
+          id: '00000000-0000-0000-0000-000000000503',
+          code: 'DEAL-26-003',
+          companyName: 'Jupiter Hospital Thane',
+          contactName: 'Vikram Joshi',
+          phone: '+91 98192 33001',
+          city: 'Thane',
+          gstin: '27AAACJ8821B1Z2',
+          source: 'WHATSAPP',
+          stage: 'NEW',
+          expectedValuePaise: '6400000',
+          probabilityPct: 20,
+          nextFollowUpDate: '2026-12-13',
+          assignedTo: 'sales@dreamerp.local',
+          createdAt: now,
+        },
+      ],
+      salesQuotesOrders: [
+        {
+          id: '00000000-0000-0000-0000-000000000601',
+          orderNumber: 'SQ-26-0001',
+          kind: 'QUOTE',
+          status: 'QUOTE_SENT',
+          customerId: '00000000-0000-0000-0000-000000000201',
+          customerName: 'Apollo City Hospital & Trauma',
+          customerGstin: '27AAACA8821B1Z9',
+          branchId: branchHq.id,
+          validUntil: '2026-12-25',
+          subtotalPaise: '320000',
+          gstPaise: '38400',
+          totalPaise: '358400',
+          notes: 'Repeat monthly consumables quote',
+          createdAt: now,
+          lines: [
+            {
+              id: randomUUID(),
+              itemId: item1.id,
+              itemSku: item1.sku,
+              itemName: item1.name,
+              hsnCode: item1.hsnCode ?? '40151900',
+              qty: 10,
+              unitPricePaise: '32000',
+              discountPct: 0,
+              gstRateBps: item1.gstRateBps,
+              lineTotalPaise: '358400',
+            },
+          ],
+        },
+      ],
+      policySettings: {
+        poAutoApprovalLimitPaise: '5000000',
+        maxSalesDiscountPct: 12,
+        creditLimitMode: 'BLOCK',
+        requireHsnOnInvoice: true,
+        defaultPaymentTermsDays: 30,
+      },
       journals: [],
       auditLogs: [
         {
@@ -2665,7 +3191,7 @@ ${voucherBlocks}
         },
       ],
       idempotencyCache: new Map(),
-      counters: { po: 2, grn: 1, jv: 0, inv: 0 },
+      counters: { po: 2, grn: 1, jv: 0, inv: 0, crm: 3, so: 1 },
     };
 
     // Post initial balanced journals for seeded GRN & Landed Cost

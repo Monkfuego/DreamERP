@@ -71,6 +71,18 @@ export function WarehouseView({
     if (initialInvTab) setInvTab(initialInvTab);
   }, [initialInvTab]);
 
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (editingItem) { e.preventDefault(); setEditingItem(null); }
+        else if (showAddProductModal) { e.preventDefault(); setShowAddProductModal(false); }
+        else if (deletingItem) { e.preventDefault(); setDeletingItem(null); }
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   // Quick Incoming / Outgoing state
   const [qBranchId, setQBranchId] = useState(branches[0]?.id ?? '');
   const [qItemId, setQItemId] = useState(items[0]?.id ?? '');
@@ -322,7 +334,20 @@ export function WarehouseView({
 
   return (
     <>
-      <div className="subcat-grid no-print" role="tablist" aria-label="Inventory Sections">
+      <div
+        className="subcat-grid no-print"
+        role="tablist"
+        aria-label="Inventory Sections"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          const btns = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button.subcat-card'));
+          const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+          if (idx === -1) return;
+          e.preventDefault();
+          const next = e.key === 'ArrowRight' ? Math.min(btns.length - 1, idx + 1) : Math.max(0, idx - 1);
+          btns[next]?.focus();
+        }}
+      >
         <button type="button" className="subcat-card" aria-current={invTab === 'overview' ? 'page' : undefined} onClick={() => setInvTab('overview')}>
           <span className="cat-icon-pill" style={{ background: '#d1fae5', color: '#047857' }}>
             <Boxes size={15} />

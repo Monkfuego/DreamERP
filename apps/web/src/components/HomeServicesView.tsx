@@ -81,9 +81,55 @@ export function HomeServicesView({
   const pendingPos = purchaseOrders.filter((p) => p.status === 'PENDING_APPROVAL' || p.status === 'DRAFT');
   const unpaidSales = salesInvoices.filter((s) => s.status !== 'CANCELLED' && s.paymentStatus !== 'PAID');
   const expiringBatches = batches.filter((b) => b.daysToExpiry <= 90);
+  const totalReceivablesPaise = unpaidSales.reduce(
+    (s, inv) => s + (BigInt(inv.totalPaise) - BigInt(inv.paidPaise)),
+    0n,
+  );
+  const totalPayablesPaise = BigInt(dashboard?.openPayablesPaise ?? '0');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Zoho-Style Receivables & Payables Strip */}
+      <section className="kpi-strip" aria-label="Receivables and Payables">
+        <div className="kpi-cell">
+          <div className="kpi-head">
+            <span>Total Receivables</span>
+            {allowedTabs.includes('sales') && (
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => onNavigate('sales:new-bill')}>
+                + New Bill
+              </button>
+            )}
+          </div>
+          <div className="kpi-value">{formatInr(totalReceivablesPaise)}</div>
+          <div style={{ height: '6px', borderRadius: '4px', background: '#e4e4e7', overflow: 'hidden', display: 'flex', margin: '0.2rem 0' }}>
+            <div style={{ width: totalReceivablesPaise > 0n ? '100%' : '0%', background: '#2563eb' }} />
+          </div>
+          <div className="kpi-sub" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Current: <strong className="mono">{formatInr(totalReceivablesPaise)}</strong></span>
+            <span>{unpaidSales.length} unpaid bill(s)</span>
+          </div>
+        </div>
+
+        <div className="kpi-cell">
+          <div className="kpi-head">
+            <span>Total Payables</span>
+            {allowedTabs.includes('invoices') && (
+              <button type="button" className="erp-btn erp-btn-sm" onClick={() => onNavigate('invoices')}>
+                + New Bill
+              </button>
+            )}
+          </div>
+          <div className="kpi-value">{formatInr(totalPayablesPaise)}</div>
+          <div style={{ height: '6px', borderRadius: '4px', background: '#e4e4e7', overflow: 'hidden', display: 'flex', margin: '0.2rem 0' }}>
+            <div style={{ width: totalPayablesPaise > 0n ? '100%' : '0%', background: '#f59e0b' }} />
+          </div>
+          <div className="kpi-sub" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Current: <strong className="mono">{formatInr(totalPayablesPaise)}</strong></span>
+            <span>{pendingPoCount} pending PO(s)</span>
+          </div>
+        </div>
+      </section>
+
       {/* Reference Bento Overview Card */}
       <section className="bento-overview-card" aria-label="Overview">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

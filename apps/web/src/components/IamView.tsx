@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Lock, ShieldAlert, ShieldCheck, UserPlus } from 'lucide-react';
 import type {
   BranchDto,
   CreateIamUserRequest,
+  ErpPolicySettingsDto,
   IamUserDto,
   UpdateIamUserRequest,
   UserRole,
 } from '@dream-erp/api-contracts';
-import { formatInr, paiseFromRupeesInput } from '../api/erpClient';
+import { formatInr, paiseFromRupeesInput, type ErpApiClient } from '../api/erpClient';
 import { StatusStamp } from './StatusStamp';
 
 interface IamViewProps {
+  api: ErpApiClient;
   currentRole: UserRole;
   users: IamUserDto[];
   branches: BranchDto[];
@@ -28,6 +30,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export function IamView({
+  api,
   currentRole,
   users,
   branches,
@@ -40,8 +43,14 @@ export function IamView({
   const [branchId, setBranchId] = useState('');
   const [limitRs, setLimitRs] = useState('25000');
   const [submitting, setSubmitting] = useState(false);
+  const [policy, setPolicy] = useState<ErpPolicySettingsDto | null>(null);
+  const [policySaved, setPolicySaved] = useState(false);
 
   const isOwner = currentRole === 'owner';
+
+  useEffect(() => {
+    api.getPolicySettings().then(setPolicy).catch(() => {});
+  }, [api]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -272,6 +281,68 @@ export function IamView({
               </button>
             </div>
           </form>
+        </section>
+      )}
+
+      {policy && (
+        <section className="erp-panel" style={{ marginTop: '1rem' }}>
+          <div className="erp-panel-header">
+            <h3 className="erp-panel-title">Business Guardrails & Approval Policies</h3>
+            {policySaved && <span className="badge badge-ok">Policy Saved</span>}
+          </div>
+          <div className="erp-panel-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem', alignItems: 'end' }}>
+            <div className="field">
+              <label>Max Staff Discount (%)</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                disabled={!isOwner}
+                className="erp-input mono"
+                value={policy.maxSalesDiscountPct}
+                onChange={(e) => setPolicy({ ...policy, maxSalesDiscountPct: Number(e.target.value) })}
+              />
+            </div>
+            <div className="field">
+              <label>Customer Credit Limit Check</label>
+              <select
+                disabled={!isOwner}
+                className="erp-select"
+                value={policy.creditLimitMode}
+                onChange={(e) => setPolicy({ ...policy, creditLimitMode: e.target.value as 'BLOCK' | 'WARN' })}
+              >
+                <option value="BLOCK">Block Over-Limit Bills</option>
+                <option value="WARN">Warn Only</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Default Payment Terms (Days)</label>
+              <input
+                type="number"
+                min={0}
+                disabled={!isOwner}
+                className="erp-input mono"
+                value={policy.defaultPaymentTermsDays}
+                onChange={(e) => setPolicy({ ...policy, defaultPaymentTermsDays: Number(e.target.value) })}
+              />
+            </div>
+            {isOwner && (
+              <div>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn-primary"
+                  onClick={async () => {
+                    const updated = await api.updatePolicySettings(policy);
+                    setPolicy(updated);
+                    setPolicySaved(true);
+                    setTimeout(() => setPolicySaved(false), 2000);
+                  }}
+                >
+                  Save Guardrails
+                </button>
+              </div>
+            )}
+          </div>
         </section>
       )}
     </>
